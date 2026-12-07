@@ -1,0 +1,12 @@
+[package]
+name = "mcp-config"
+description = "Unla-compatible MCP Gateway configuration models, YAML/JSON parsing, env expansion, and schema generation"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true

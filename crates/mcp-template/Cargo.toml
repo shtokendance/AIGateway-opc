@@ -1,0 +1,17 @@
+[package]
+name = "mcp-template"
+description = "Go text/template + sprig subset interpreter for Unla YAML compatibility"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+regex-lite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true
+uuid.workspace = true

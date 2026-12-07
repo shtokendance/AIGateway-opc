@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/mcp-config",
+    "crates/mcp-template",
+    "crates/mcp-store",
+    "crates/mcp-core",
+    "crates/mcp-apiserver",
+    "crates/mcp-gateway-bin",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.1.0"
+
+[workspace.dependencies]
+mcp-config = { path = "crates/mcp-config" }
+mcp-template = { path = "crates/mcp-template" }
+mcp-store = { path = "crates/mcp-store" }
+mcp-core = { path = "crates/mcp-core" }
+mcp-apiserver = { path = "crates/mcp-apiserver" }
+
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+axum = "0.8"
+base64 = "0.22"
+bytes = "1.12"
+chrono = { version = "0.4", features = ["serde"] }
+http = "1.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "http2", "gzip", "brotli", "deflate", "socks", "multipart"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+sea-orm = { version = "1.1", default-features = false, features = ["sqlx-sqlite", "sqlx-postgres", "sqlx-mysql", "runtime-tokio-rustls", "macros", "with-chrono"] }
+redis = { version = "0.27.6", features = ["tokio-comp", "connection-manager", "cluster-async", "sentinel", "streams"] }
+bcrypt = "0.15.1"
+brotli = "8.0.4"
+flate2 = "1.1.10"
+ipnet = "2.11.0"
+prometheus = "0.13.4"
+regex-lite = "0.1.8"
+sha2 = "0.10.9"
+zstd = "0.13.3"
+opentelemetry = "0.32.0"
+opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.32.0", features = ["grpc-tonic", "http-proto"] }
+tracing-opentelemetry = "0.33.0"
+thiserror = "2.0"
+tokio = { version = "1.53", features = ["macros", "rt-multi-thread", "time", "signal", "net", "sync", "process", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+uuid = { version = "1.11", features = ["v4"] }

@@ -1,0 +1,101 @@
+# Logger configuration
+logger:
+  level: "${APISERVER_LOGGER_LEVEL:info}"                                         # debug, info, warn, error
+  format: "${APISERVER_LOGGER_FORMAT:console}"                                    # json, console
+  output: "${APISERVER_LOGGER_OUTPUT:stdout}"                                     # stdout, file
+  file_path: "${APISERVER_LOGGER_FILE_PATH:/var/log/unla/apiserver.log}"          # path to log file when output is file
+  max_size: ${APISERVER_LOGGER_MAX_SIZE:100}                                      # max size of log file in MB
+  max_backups: ${APISERVER_LOGGER_MAX_BACKUPS:3}                                  # max number of backup files
+  max_age: ${APISERVER_LOGGER_MAX_AGE:7}                                          # max age of backup files in days
+  compress: ${APISERVER_LOGGER_COMPRESS:true}                                     # whether to compress backup files
+  color: ${APISERVER_LOGGER_COLOR:true}                                           # whether to use color in console output
+  stacktrace: ${APISERVER_LOGGER_STACKTRACE:true}                                 # whether to include stacktrace in error logs
+
+# i18n configuration (loads TOML translations from path at startup with built-in zh/en fallback)
+i18n:
+  path: "${APISERVER_I18N_PATH:/etc/unla/i18n}"
+
+# Super admin configuration
+super_admin:
+  username: "${SUPER_ADMIN_USERNAME:admin}"
+  password: "${SUPER_ADMIN_PASSWORD:admin}"
+
+database:
+  type: "${APISERVER_DB_TYPE:sqlite}"
+  host: "${APISERVER_DB_HOST:localhost}"
+  port: ${APISERVER_DB_PORT:5432}
+  user: "${APISERVER_DB_USER:postgres}"
+  password: "${APISERVER_DB_PASSWORD:example}"
+  dbname: "${APISERVER_DB_NAME:./unla.db}"
+  sslmode: "${APISERVER_DB_SSL_MODE:disable}"
+  # auto_migrate: true  # defaults to true; set false (or --skip-migrate / SKIP_AUTO_MIGRATE=true) when running `bl-mcp-gateway migrate up` ahead of rollout
+
+# Storage configuration
+storage:
+  type: "${GATEWAY_STORAGE_TYPE:db}"  # db, api, or disk (bl-mcp-gateway extension)
+  revision_history_limit: ${GATEWAY_STORAGE_REVISION_HISTORY_LIMIT:10}  # number of versions to keep
+  # Database configuration (only used when type is db)
+  database:
+    type: "${GATEWAY_DB_TYPE:sqlite}"
+    host: "${GATEWAY_DB_HOST:localhost}"
+    port: ${GATEWAY_DB_PORT:5432}
+    user: "${GATEWAY_DB_USER:postgres}"
+    password: "${GATEWAY_DB_PASSWORD:example}"
+    dbname: "${GATEWAY_DB_NAME:./unla.db}"
+    sslmode: "${GATEWAY_DB_SSL_MODE:disable}"
+    # auto_migrate: true  # defaults to true; set false when running `bl-mcp-gateway migrate up` ahead of rollout
+  # Disk YAML directory configuration (only used when type is disk)
+  disk:
+    path: "${MCP_CONFIG_DIR:./data/configs}"
+
+# Notifier configuration
+notifier:
+  role: "${APISERVER_NOTIFIER_ROLE:sender}"
+  # Type of notifier to use (signal, api, redis, composite)
+  type: "${APISERVER_NOTIFIER_TYPE:signal}"
+
+  # Signal configuration (only used when type is signal)
+  signal:
+    signal: "${APISERVER_NOTIFIER_SIGNAL:SIGHUP}"
+    pid: "${APISERVER_NOTIFIER_SIGNAL_PID:/var/run/mcp-gateway.pid}"
+
+  # API configuration (only used when type is api)
+  api:
+    port: ${APISERVER_NOTIFIER_API_PORT:5335}
+    target_url: "${APISERVER_NOTIFIER_API_TARGET_URL:http://localhost:5335/_reload}"
+
+  # Redis configuration (only used when type is redis)
+  redis:
+    cluster_type: "${APISERVER_NOTIFIER_REDIS_CLUSTER_TYPE:single}"
+    addr: "${APISERVER_NOTIFIER_REDIS_ADDR:localhost:6379}"
+    master_name: "${APISERVER_NOTIFIER_REDIS_MASTER_NAME:}"
+    username: "${APISERVER_NOTIFIER_REDIS_USERNAME:}"
+    password: "${APISERVER_NOTIFIER_REDIS_PASSWORD:UseStrongPasswordIsAGoodPractice}"
+    db: ${APISERVER_NOTIFIER_REDIS_DB:0}
+    topic: "${APISERVER_NOTIFIER_REDIS_TOPIC:mcp-gateway:reload}"
+
+# JWT configuration
+jwt:
+  secret_key: "${APISERVER_JWT_SECRET_KEY:Pls-Change-Me!}"  # Change this in production
+  duration: "${APISERVER_JWT_DURATION:24h}"                  # Token duration
+
+# Web configuration for frontend runtime config
+web:
+  api_base_url: "${VITE_API_BASE_URL:/api}"
+  ws_base_url: "${VITE_WS_BASE_URL:/api/ws}"
+  mcp_gateway_base_url: "${VITE_MCP_GATEWAY_BASE_URL:/gateway}"
+  direct_mcp_gateway_modifier: "${VITE_DIRECT_MCP_GATEWAY_MODIFIER::5235}"
+  gateway_service_base_url: "${VITE_GATEWAY_SERVICE_BASE_URL:http://localhost:5235}"
+  base_url: "${VITE_BASE_URL:/}"
+  debug_mode: ${DEBUG_MODE:false}
+  enable_experimental: ${ENABLE_EXPERIMENTAL:false}
+  llm_config_admin_only: ${LLM_CONFIG_ADMIN_ONLY:false}
+
+# Note: External Google/GitHub social OAuth login is intentionally excluded in bl-mcp-gateway.
+
+# MCP runtime (capabilities sync/cache) configuration
+mcp:
+  # Background refresh interval for fetching capabilities from MCP servers
+  capabilities_refresh_interval: "${APISERVER_MCP_CAPABILITIES_REFRESH_INTERVAL:120s}"
+  # Cache TTL for capabilities entries (should be >= refresh interval)
+  capabilities_cache_ttl: "${APISERVER_MCP_CAPABILITIES_CACHE_TTL:5m}"

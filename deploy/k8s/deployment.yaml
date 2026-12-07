@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bl-mcp-gateway
+  labels:
+    app: bl-mcp-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bl-mcp-gateway
+  template:
+    metadata:
+      labels:
+        app: bl-mcp-gateway
+    spec:
+      # Run versioned DB migrations once ahead of application container startup.
+      # PostgreSQL/MySQL advisory locks serialize concurrent multi-replica initContainers safely.
+      initContainers:
+        - name: db-migrate
+          image: bl-mcp-gateway:latest
+          args: ["migrate", "up", "--conf", "/etc/bl-mcp-gateway/mcp-gateway.yaml"]
+      containers:
+        - name: bl-mcp-gateway
+          image: bl-mcp-gateway:latest
+          args:
+            [
+              "--mode",
+              "allinone",
+              "--conf",
+              "/etc/bl-mcp-gateway/mcp-gateway.yaml",
+              "--skip-migrate",
+            ]
+          env:
+            - name: SKIP_AUTO_MIGRATE
+              value: "true"
+          ports:
+            - containerPort: 5235
+              name: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 5235
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 5235
+            initialDelaySeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bl-mcp-gateway
+spec:
+  selector:
+    app: bl-mcp-gateway
+  ports:
+    - name: http
+      port: 5235
+      targetPort: 5235

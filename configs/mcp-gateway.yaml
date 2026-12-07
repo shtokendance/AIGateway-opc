@@ -1,0 +1,179 @@
+port: ${MCP_GATEWAY_PORT:5235}
+pid: "${MCP_GATEWAY_PID:/var/run/mcp-gateway.pid}"
+reload_interval: ${MCP_GATEWAY_RELOAD_INTERVAL:600s}
+reload_switch: ${MCP_GATEWAY_RELOAD_SWITCH:true}
+
+# Logger configuration
+logger:
+  level: "${LOGGER_LEVEL:debug}"                                          # debug, info, warn, error
+  format: "${LOGGER_FORMAT:json}"                                         # json, console
+  output: "${LOGGER_OUTPUT:stdout}"                                       # stdout, file
+  file_path: "${LOGGER_FILE_PATH:/var/log/unla/mcp-gateway.log}"          # path to log file when output is file
+  max_size: ${LOGGER_MAX_SIZE:100}                                        # max size of log file in MB
+  max_backups: ${LOGGER_MAX_BACKUPS:3}                                    # max number of backup files
+  max_age: ${LOGGER_MAX_AGE:7}                                            # max age of backup files in days
+  compress: ${LOGGER_COMPRESS:true}                                       # whether to compress backup files
+  color: ${LOGGER_COLOR:false}                                            # whether to use color in console output
+  stacktrace: ${LOGGER_STACKTRACE:true}                                   # whether to include stacktrace in error logs
+
+# Tracing (OpenTelemetry -> Jaeger) configuration
+tracing:
+  enabled: ${TRACING_ENABLED:false}
+  service_name: "${TRACING_SERVICE_NAME:mcp-gateway}"
+  endpoint: "${TRACING_ENDPOINT:localhost:4317}"      # OTLP gRPC on 4317 or HTTP on 4318
+  protocol: "${TRACING_PROTOCOL:grpc}"                # grpc or http
+  insecure: ${TRACING_INSECURE:true}
+  sampler_rate: ${TRACING_SAMPLER_RATE:0.1}           # 0.0 ~ 1.0
+  environment: "${TRACING_ENV:prod}"
+  headers: {}                                         # optional exporter headers
+  capture:
+    downstream_error:
+      enabled: ${TRACING_ERR_BODY_ENABLED:false}
+      max_body_length: ${TRACING_ERR_BODY_MAX_LEN:256}
+    downstream_request:
+      enabled: ${TRACING_REQ_ARGS_ENABLED:false}
+      body_enabled: ${TRACING_REQ_BODY_ENABLED:false}
+      body_max_length: ${TRACING_REQ_BODY_MAX_LEN:256}
+      max_field_length: ${TRACING_REQ_ARG_MAX_LEN:256}
+      include_fields: "${TRACING_INCLUDE_FIELDS:}"
+    downstream_response:
+      enabled: ${TRACING_RESP_BODY_ENABLED:false}
+      max_body_length: ${TRACING_RESP_BODY_MAX_LEN:256}
+
+# Storage configuration
+storage:
+  type: "${GATEWAY_STORAGE_TYPE:db}"  # db, api, or disk (bl-mcp-gateway extension)
+  # Database configuration (only used when type is db)
+  database:
+    type: "${GATEWAY_DB_TYPE:sqlite}"
+    host: "${GATEWAY_DB_HOST:localhost}"
+    port: ${GATEWAY_DB_PORT:5432}
+    user: "${GATEWAY_DB_USER:postgres}"
+    password: "${GATEWAY_DB_PASSWORD:example}"
+    dbname: "${GATEWAY_DB_NAME:./unla.db}"
+    sslmode: "${GATEWAY_DB_SSL_MODE:disable}"
+    # auto_migrate: true  # defaults to true; set false (or --skip-migrate / SKIP_AUTO_MIGRATE=true) when running `bl-mcp-gateway migrate up` ahead of rollout
+  # Disk YAML directory configuration (only used when type is disk)
+  disk:
+    path: "${MCP_CONFIG_DIR:./data/configs}"
+  # API configuration (only used when type is api)
+  api:
+    url: "${GATEWAY_STORAGE_API_URL:}"
+    configJSONPath: "${GATEWAY_STORAGE_API_CONFIG_JSON_PATH:}"
+    timeout: "${GATEWAY_STORAGE_API_TIMEOUT:30s}"
+    ignoreInvalidConfig: ${GATEWAY_STORAGE_API_IGNORE_INVALID_CONFIG:false}
+
+# Notifier configuration
+notifier:
+  role: "${NOTIFIER_ROLE:receiver}"
+  # Type of notifier to use (signal, api, redis, composite)
+  type: "${NOTIFIER_TYPE:signal}"
+
+  # Signal configuration (only used when type is signal)
+  signal:
+    signal: "${NOTIFIER_SIGNAL:SIGHUP}"
+    pid: "${NOTIFIER_SIGNAL_PID:/var/run/mcp-gateway.pid}"
+
+  # API configuration (only used when type is api)
+  api:
+    port: ${NOTIFIER_API_PORT:5235}
+    target_url: "${NOTIFIER_API_TARGET_URL:http://localhost:5235/_reload}"
+
+  # Redis configuration (only used when type is redis)
+  redis:
+    cluster_type: "${NOTIFIER_REDIS_CLUSTER_TYPE:single}"
+    addr: "${NOTIFIER_REDIS_ADDR:localhost:6379}"
+    master_name: "${NOTIFIER_REDIS_MASTER_NAME:}"
+    username: "${NOTIFIER_REDIS_USERNAME:default}"
+    password: "${NOTIFIER_REDIS_PASSWORD:}"
+    sentinel_username: "${NOTIFIER_REDIS_SENTINEL_USERNAME:}"
+    sentinel_password: "${NOTIFIER_REDIS_SENTINEL_PASSWORD:}"
+    db: ${NOTIFIER_REDIS_DB:0}
+    topic: "${NOTIFIER_REDIS_TOPIC:mcp-gateway:reload}"
+
+# Session storage configuration
+session:
+  type: "${SESSION_STORAGE_TYPE:memory}"  # memory or redis
+  redis:
+    cluster_type: "${SESSION_REDIS_CLUSTER_TYPE:single}"
+    addr: "${SESSION_REDIS_ADDR:localhost:6379}"
+    master_name: "${SESSION_REDIS_MASTER_NAME:}"
+    username: "${SESSION_REDIS_USERNAME:default}"
+    password: "${SESSION_REDIS_PASSWORD:}"
+    sentinel_username: "${SESSION_REDIS_SENTINEL_USERNAME:}"
+    sentinel_password: "${SESSION_REDIS_SENTINEL_PASSWORD:}"
+    db: ${SESSION_REDIS_DB:0}
+    topic: "${SESSION_REDIS_TOPIC:mcp-gateway:session}"
+    prefix: "${SESSION_REDIS_PREFIX:session}"
+    ttl: "${SESSION_REDIS_TTL:24h}"  # Session TTL in Redis
+
+# OAuth2 configuration
+auth:
+  oauth2:
+    issuer: "${OAUTH2_ISSUER:https://github.com/amoylab/unla}"
+    storage:
+      type: "${OAUTH2_STORAGE_TYPE:memory}"  # memory or redis
+      redis:
+        cluster_type: "${OAUTH2_REDIS_CLUSTER_TYPE:single}"
+        addr: "${OAUTH2_REDIS_ADDR:localhost:6379}"
+        master_name: "${OAUTH2_REDIS_MASTER_NAME:}"
+        username: "${OAUTH2_REDIS_USERNAME:default}"
+        password: "${OAUTH2_REDIS_PASSWORD:}"
+        sentinel_username: "${OAUTH2_REDIS_SENTINEL_USERNAME:}"
+        sentinel_password: "${OAUTH2_REDIS_SENTINEL_PASSWORD:}"
+        db: ${OAUTH2_REDIS_DB:0}
+  cors:
+    allowOrigins:
+      - "*"
+    allowMethods:
+      - "GET"
+      - "POST"
+      - "PUT"
+      - "OPTIONS"
+    allowHeaders:
+      - "Content-Type"
+      - "Authorization"
+      - "Mcp-Session-Id"
+      - "MCP-Protocol-Version"
+      - "Mcp-Method"
+      - "Mcp-Name"
+    exposeHeaders:
+      - "Mcp-Session-Id"
+      - "MCP-Protocol-Version"
+    allowCredentials: true
+
+forward:
+  enabled: ${FORWARD_ENABLED:false}
+  mcp_arg:
+    key_for_header: "${FORWARD_MCP_ARG_KEY_FOR_HEADER:__forwardHeaders}"
+  header:
+    allow_headers: "${FORWARD_ALLOW_HEADERS:cms-sso-act,cms-sso-token,cms-auth-token}"
+    ignore_headers: "${FORWARD_IGNORE_HEADERS: Accept, Accept-Encoding, Accept-Language, Host, Cookie, Connection, User-Agent, Content-Length, Content-Type}"
+    case_insensitive: ${FORWARD_HEADER_CASE_INSENSITIVE:true}
+    override_existing: ${FORWARD_HEADER_OVERRIDE_EXISTING:false}
+
+tool_access:
+  internal_network:
+    # Enable/disable internal network access validation. Defaults to true when omitted.
+    enabled: ${INTERNAL_NETWORK_VALIDATION_ENABLED:false}
+    # Allowlist of internal targets (CIDR/IP/hostname). Empty means internal access is blocked.
+    allowlist: "${INTERNAL_NETWORK_ALLOWLIST:127.0.0.1/32,localhost,10.253.2.0/24,control-server}"
+
+metrics:
+  enabled: ${METRICS_ENABLED:false}
+  path: "${METRICS_PATH:/metrics}"
+  namespace: "${METRICS_NAMESPACE:mcp_gateway}"
+  buckets:
+    - 0.005
+    - 0.01
+    - 0.025
+    - 0.05
+    - 0.1
+    - 0.25
+    - 0.5
+    - 0.75
+    - 1.0
+    - 2.5
+    - 5.0
+    - 7.5
+    - 10

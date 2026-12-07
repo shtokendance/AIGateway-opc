@@ -1,0 +1,538 @@
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+
+use crate::error::ConfigError;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MCPConfig {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub tenant: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
+    #[serde(default)]
+    pub routers: Vec<RouterConfig>,
+    #[serde(default)]
+    pub servers: Vec<ServerConfig>,
+    #[serde(default)]
+    pub tools: Vec<ToolConfig>,
+    #[serde(default)]
+    pub prompts: Vec<PromptConfig>,
+    #[serde(default)]
+    pub mcp_servers: Vec<MCPServerConfig>,
+}
+
+impl MCPConfig {
+    pub fn from_yaml(yaml_str: &str) -> Result<Self, ConfigError> {
+        Ok(serde_yaml::from_str(yaml_str)?)
+    }
+
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.name.trim().is_empty() {
+            return Err(ConfigError::Validation("config name is required".into()));
+        }
+        if self.name.chars().count() > 50 {
+            return Err(ConfigError::Validation(format!(
+                "config name '{}' exceeds maximum length of 50 characters",
+                self.name
+            )));
+        }
+
+        let mut server_names = HashSet::new();
+        for s in &self.servers {
+            if !server_names.insert(s.name.as_str()) {
+                return Err(ConfigError::Validation(format!("duplicate server name: {}", s.name)));
+            }
+        }
+        for ms in &self.mcp_servers {
+            if !server_names.insert(ms.name.as_str()) {
+                return Err(ConfigError::Validation(format!("duplicate mcpServer name: {}", ms.name)));
+            }
+            match ms.server_type.as_str() {
+                "stdio" if ms.command.as_deref().unwrap_or("").is_empty() => {
+                    return Err(ConfigError::Validation(format!(
+                        "stdio mcpServer '{}' requires command",
+                        ms.name
+                    )));
+                }
+                "sse" | "streamable-http" if ms.url.as_deref().unwrap_or("").is_empty() => {
+                    return Err(ConfigError::Validation(format!(
+                        "{} mcpServer '{}' requires url",
+                        ms.server_type, ms.name
+                    )));
+                }
+                "stdio" | "sse" | "streamable-http" => {}
+                other => {
+                    return Err(ConfigError::Validation(format!(
+                        "unsupported mcpServer type '{}' for '{}'",
+                        other, ms.name
+                    )));
+                }
+            }
+        }
+
+        for r in &self.routers {
+            if !server_names.contains(r.server.as_str()) {
+                return Err(ConfigError::Validation(format!(
+                    "router '{}' references unknown server '{}'",
+                    r.prefix, r.server
+                )));
+            }
+        }
+
+        let mut tool_names = HashSet::new();
+        for t in &self.tools {
+            if !tool_names.insert(t.name.as_str()) {
+                return Err(ConfigError::Validation(format!("duplicate tool name: {}", t.name)));
+            }
+            for arg in &t.args {
+                match arg.position.as_str() {
+                    "" | "header" | "query" | "path" | "body" | "form-data" => {}
+                    other => {
+                        return Err(ConfigError::Validation(format!(
+                            "tool '{}' arg '{}' has invalid position '{}'",
+                            t.name, arg.name, other
+                        )));
+                    }
+                }
+            }
+        }
+
+        for s in &self.servers {
+            for allowed in &s.allowed_tools {
+                if !tool_names.contains(allowed.as_str()) {
+                    return Err(ConfigError::Validation(format!(
+                        "server '{}' allowedTools references unknown tool '{}'",
+                        s.name, allowed
+                    )));
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Normalize a router prefix by trimming trailing slashes (except preserving root `/`).
+pub fn normalize_router_prefix(prefix: &str) -> String {
+    let trimmed = prefix.trim();
+    if trimmed == "/" {
+        return "/".into();
+    }
+    let no_trail = trimmed.trim_end_matches('/');
+    if no_trail.is_empty() {
+        "/".into()
+    } else if no_trail.starts_with('/') {
+        no_trail.to_string()
+    } else {
+        format!("/{no_trail}")
+    }
+}
+
+/// Cross-configuration validation matching `unla/internal/common/config/validator.go:ValidateMCPConfigs`.
+/// Checks each config individually and rejects duplicate router prefixes across all active configs.
+pub fn validate_mcp_configs(configs: &[MCPConfig]) -> Result<(), ConfigError> {
+    let mut seen_prefixes: HashSet<String> = HashSet::new();
+    for cfg in configs {
+        if cfg.deleted_at.is_some() {
+            continue;
+        }
+        cfg.validate()?;
+        for router in &cfg.routers {
+            let norm = normalize_router_prefix(&router.prefix);
+            if !seen_prefixes.insert(norm.clone()) {
+                return Err(ConfigError::Validation(format!(
+                    "duplicate router prefix '{}' in config '{}'",
+                    norm, cfg.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Merge an updated or deleted `MCPConfig` into an existing slice, matching `unla/internal/common/config/mcp.go:MergeConfigs`.
+pub fn merge_configs(existing: &[MCPConfig], next: &MCPConfig) -> Vec<MCPConfig> {
+    let mut out: Vec<MCPConfig> = existing
+        .iter()
+        .filter(|c| !(c.tenant == next.tenant && c.name == next.name))
+        .cloned()
+        .collect();
+    if next.deleted_at.is_none() {
+        out.push(next.clone());
+    }
+    out
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterConfig {
+    pub server: String,
+    pub prefix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sse_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cors: Option<CORSConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<AuthConfig>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CORSConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_methods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_headers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expose_headers: Vec<String>,
+    #[serde(default)]
+    pub allow_credentials: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthConfig {
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyConfig {
+    pub host: String,
+    pub port: u16,
+    #[serde(rename = "type")]
+    pub proxy_type: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerConfig {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_tools: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_string_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub config: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolConfig {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub method: String,
+    pub endpoint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<ProxyConfig>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_string_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<ArgConfig>,
+    #[serde(default)]
+    pub request_body: String,
+    #[serde(default)]
+    pub response_body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MCPServerConfig {
+    #[serde(rename = "type")]
+    pub server_type: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_string_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub env: BTreeMap<String, String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_string_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub policy: String,
+    #[serde(default)]
+    pub preinstalled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArgConfig {
+    pub name: String,
+    pub position: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(rename = "type")]
+    pub arg_type: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, deserialize_with = "deserialize_string_or_scalar")]
+    pub default: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<ItemsConfig>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemsConfig {
+    #[serde(rename = "type", default)]
+    pub item_type: String,
+    #[serde(rename = "enum", alias = "enumValues", default, skip_serializing_if = "Vec::is_empty")]
+    pub enum_values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Box<ItemsConfig>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptConfig {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub arguments: Vec<PromptArgument>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompt_response: Vec<PromptResponse>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptArgument {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptResponse {
+    pub role: String,
+    pub content: PromptResponseContent,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptResponseContent {
+    #[serde(rename = "type")]
+    pub content_type: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSchema {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<PromptArgument>,
+}
+
+impl PromptConfig {
+    pub fn to_prompt_schema(&self) -> PromptSchema {
+        PromptSchema {
+            name: self.name.clone(),
+            description: self.description.clone(),
+            arguments: self.arguments.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSchema {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub input_schema: ToolInputSchema,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<BTreeMap<String, Value>>,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolInputSchema {
+    #[serde(rename = "type")]
+    pub schema_type: String,
+    pub properties: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required: Vec<String>,
+    #[serde(default)]
+    pub title: String,
+}
+
+fn items_config_to_json(items_cfg: &ItemsConfig) -> Value {
+    let mut items = Map::new();
+    if !items_cfg.enum_values.is_empty() {
+        let mut seen = HashSet::new();
+        let deduped: Vec<Value> = items_cfg
+            .enum_values
+            .iter()
+            .filter(|v| seen.insert((*v).clone()))
+            .cloned()
+            .map(Value::String)
+            .collect();
+        items.insert("enum".into(), Value::Array(deduped));
+    } else {
+        if !items_cfg.item_type.is_empty() {
+            items.insert("type".into(), Value::String(items_cfg.item_type.clone()));
+        }
+        if let Some(props) = &items_cfg.properties {
+            let obj: Map<String, Value> = props.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            items.insert("properties".into(), Value::Object(obj));
+        }
+        if !items_cfg.required.is_empty() {
+            items.insert(
+                "required".into(),
+                Value::Array(items_cfg.required.iter().cloned().map(Value::String).collect()),
+            );
+        }
+        if let Some(nested) = &items_cfg.items {
+            items.insert("items".into(), items_config_to_json(nested));
+        }
+    }
+    Value::Object(items)
+}
+
+impl ToolConfig {
+    pub fn to_tool_schema(&self) -> ToolSchema {
+        let mut properties = Map::new();
+        let mut required = Vec::new();
+
+        for arg in &self.args {
+            let mut prop = Map::new();
+            prop.insert("type".into(), Value::String(arg.arg_type.clone()));
+            prop.insert("description".into(), Value::String(arg.description.clone()));
+
+            if arg.arg_type == "array" {
+                let items_val = arg
+                    .items
+                    .as_ref()
+                    .map(items_config_to_json)
+                    .unwrap_or_else(|| {
+                        let mut empty = Map::new();
+                        empty.insert("type".into(), Value::String(String::new()));
+                        Value::Object(empty)
+                    });
+                prop.insert("items".into(), items_val);
+            }
+
+            properties.insert(arg.name.clone(), Value::Object(prop));
+            if arg.required {
+                required.push(arg.name.clone());
+            }
+        }
+
+        if let Some(extra) = &self.input_schema {
+            for (k, v) in extra {
+                properties.insert(k.clone(), v.clone());
+            }
+        }
+
+        let annotations = self.annotations.as_ref().map(|raw| {
+            let mut normalized = raw.clone();
+            normalized
+                .entry("title".into())
+                .or_insert_with(|| Value::String(String::new()));
+            normalized
+                .entry("destructiveHint".into())
+                .or_insert(Value::Bool(true));
+            normalized
+                .entry("idempotentHint".into())
+                .or_insert(Value::Bool(false));
+            normalized
+                .entry("openWorldHint".into())
+                .or_insert(Value::Bool(true));
+            normalized
+                .entry("readOnlyHint".into())
+                .or_insert(Value::Bool(false));
+            normalized
+        });
+
+        ToolSchema {
+            name: self.name.clone(),
+            description: self.description.clone().unwrap_or_default(),
+            input_schema: ToolInputSchema {
+                schema_type: "object".into(),
+                properties,
+                required,
+                title: String::new(),
+            },
+            annotations,
+            meta: self.meta.clone(),
+        }
+    }
+}
+
+fn scalar_to_string(v: serde_yaml::Value) -> String {
+    match v {
+        serde_yaml::Value::Null => String::new(),
+        serde_yaml::Value::Bool(b) => b.to_string(),
+        serde_yaml::Value::Number(n) => n.to_string(),
+        serde_yaml::Value::String(s) => s,
+        other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_string(),
+    }
+}
+
+fn deserialize_string_or_scalar<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v = serde_yaml::Value::deserialize(deserializer)?;
+    Ok(scalar_to_string(v))
+}
+
+fn deserialize_string_map<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw: Option<BTreeMap<String, serde_yaml::Value>> = Option::deserialize(deserializer)?;
+    Ok(raw
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(k, v)| (k, scalar_to_string(v)))
+        .collect())
+}

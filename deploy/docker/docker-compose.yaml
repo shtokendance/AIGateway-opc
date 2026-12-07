@@ -1,0 +1,17 @@
+services:
+  bl-mcp-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    ports:
+      - "5235:5235"
+    volumes:
+      - ../../data:/app/data
+      - ../../configs:/etc/bl-mcp-gateway:ro
+    environment:
+      - HOST=0.0.0.0
+      - PORT=5235
+      - GATEWAY_STORAGE_TYPE=db
+      - GATEWAY_DB_TYPE=sqlite
+      - GATEWAY_DB_NAME=/app/data/unla.db
+    restart: unless-stopped
