@@ -193,13 +193,13 @@ impl RedisNotifier {
         let (tx, _) = broadcast::channel(32);
 
         if listen {
-            let redis_bg = redis.clone();
+            let mut reader = redis.stream_reader();
             let stream_bg = stream_name.clone();
             let tx_bg = tx.clone();
             tokio::spawn(async move {
                 let mut last_id = "$".to_string();
                 loop {
-                    match redis_bg.xread_block(&stream_bg, &last_id, 1000).await {
+                    match reader.xread_block(&stream_bg, &last_id, 10_000).await {
                         Ok(entries) => {
                             for (msg_id, _fields) in entries {
                                 last_id = msg_id;

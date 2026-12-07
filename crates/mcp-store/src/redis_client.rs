@@ -264,31 +264,77 @@ impl UniversalRedis {
         block_ms: usize,
     ) -> Result<Vec<(String, BTreeMap<String, String>)>, String> {
         let mut c = self.conn().await?;
-        let mut cmd = redis::cmd("XREAD");
-        cmd.arg("COUNT")
-            .arg(10)
-            .arg("BLOCK")
-            .arg(block_ms)
-            .arg("STREAMS")
-            .arg(stream)
-            .arg(last_id);
-        let reply: Option<StreamReadReply> = c.query(&cmd).await?;
-        let mut out = Vec::new();
-        if let Some(sr) = reply {
-            for sk in sr.keys {
-                for sid in sk.ids {
-                    let mut map = BTreeMap::new();
-                    for (k, v) in sid.map {
-                        if let Some(s) = redis_val_to_string(&v) {
-                            map.insert(k, s);
-                        }
-                    }
-                    out.push((sid.id, map));
-                }
+        xread_block_on_conn(&mut c, stream, last_id, block_ms).await
+    }
+
+    /// Creates a persistent [`RedisStreamReader`] that reuses a single Redis connection across
+    /// `XREAD BLOCK` cycles and reconnects automatically on transport errors.
+    pub fn stream_reader(&self) -> RedisStreamReader {
+        RedisStreamReader {
+            client: self.clone(),
+            conn: None,
+        }
+    }
+}
+
+/// Persistent Redis Streams reader holding a single connection across `XREAD BLOCK` cycles
+/// so background listeners avoid per-cycle TCP handshakes, `AUTH`, and `SELECT` overhead.
+pub struct RedisStreamReader {
+    client: UniversalRedis,
+    conn: Option<UniversalConn>,
+}
+
+impl RedisStreamReader {
+    pub async fn xread_block(
+        &mut self,
+        stream: &str,
+        last_id: &str,
+        block_ms: usize,
+    ) -> Result<Vec<(String, BTreeMap<String, String>)>, String> {
+        if self.conn.is_none() {
+            self.conn = Some(self.client.conn().await?);
+        }
+        let conn = self.conn.as_mut().expect("redis stream connection initialized");
+        match xread_block_on_conn(conn, stream, last_id, block_ms).await {
+            Ok(entries) => Ok(entries),
+            Err(e) => {
+                self.conn = None;
+                Err(e)
             }
         }
-        Ok(out)
     }
+}
+
+async fn xread_block_on_conn(
+    conn: &mut UniversalConn,
+    stream: &str,
+    last_id: &str,
+    block_ms: usize,
+) -> Result<Vec<(String, BTreeMap<String, String>)>, String> {
+    let mut cmd = redis::cmd("XREAD");
+    cmd.arg("COUNT")
+        .arg(10)
+        .arg("BLOCK")
+        .arg(block_ms)
+        .arg("STREAMS")
+        .arg(stream)
+        .arg(last_id);
+    let reply: Option<StreamReadReply> = conn.query(&cmd).await?;
+    let mut out = Vec::new();
+    if let Some(sr) = reply {
+        for sk in sr.keys {
+            for sid in sk.ids {
+                let mut map = BTreeMap::new();
+                for (k, v) in sid.map {
+                    if let Some(s) = redis_val_to_string(&v) {
+                        map.insert(k, s);
+                    }
+                }
+                out.push((sid.id, map));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn redis_val_to_string(v: &Value) -> Option<String> {

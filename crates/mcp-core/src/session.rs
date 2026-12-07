@@ -291,15 +291,15 @@ impl RedisClusterBackend {
         let ttl_secs = if ttl_secs == 0 { 86_400 } else { ttl_secs };
         let (bus, _) = broadcast::channel(512);
 
-        // Background Redis Streams reader (`XREAD BLOCK 1000 STREAMS <topic> $`) working across
-        // Single, Cluster, and Sentinel topologies identically to Unla's `RedisStore.handleUpdates`.
-        let redis_bg = redis.clone();
+        // Background Redis Streams reader (`XREAD BLOCK 10000 STREAMS <topic> $`) reusing one
+        // persistent connection across Single, Cluster, and Sentinel topologies identically to Unla.
+        let mut reader = redis.stream_reader();
         let topic_bg = topic.clone();
         let bus_bg = bus.clone();
         tokio::spawn(async move {
             let mut last_id = "$".to_string();
             loop {
-                match redis_bg.xread_block(&topic_bg, &last_id, 1000).await {
+                match reader.xread_block(&topic_bg, &last_id, 10_000).await {
                     Ok(entries) => {
                         for (msg_id, fields) in entries {
                             last_id = msg_id;
