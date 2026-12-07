@@ -358,14 +358,17 @@ impl ClusterSessionBackend for RedisClusterBackend {
         .unwrap_or_default();
         let ttl = self.ttl_secs;
         Box::pin(async move {
-            self.redis.set_string(&key, &payload, Some(ttl)).await?;
-            self.redis.sadd(&ids_key, &id).await?;
-            self.redis.expire(&ids_key, ttl).await?;
             let ts = Utc::now().timestamp().to_string();
-            let _ = self
-                .redis
-                .xadd_maxlen(&topic, 128, &[("config", &create_env), ("timestamp", &ts)])
-                .await;
+            let set_fut = self.redis.set_string(&key, &payload, Some(ttl));
+            let idx_fut = async {
+                self.redis.sadd(&ids_key, &id).await?;
+                self.redis.expire(&ids_key, ttl).await
+            };
+            let fields = [("config", create_env.as_str()), ("timestamp", ts.as_str())];
+            let xadd_fut = self.redis.xadd_maxlen(&topic, 128, &fields);
+            let (set_res, idx_res, _) = tokio::join!(set_fut, idx_fut, xadd_fut);
+            set_res?;
+            idx_res?;
             Ok(())
         })
     }
@@ -379,8 +382,7 @@ impl ClusterSessionBackend for RedisClusterBackend {
             let Some(raw) = self.redis.get_string(&key).await? else {
                 return Ok(None);
             };
-            let _ = self.redis.expire(&key, ttl).await;
-            let _ = self.redis.expire(&ids_key, ttl).await;
+            let (_, _) = tokio::join!(self.redis.expire(&key, ttl), self.redis.expire(&ids_key, ttl));
             let parsed = serde_json::from_str::<PersistedSession>(&raw).unwrap_or(PersistedSession {
                 id,
                 created_at: now_rfc3339(),
@@ -398,8 +400,7 @@ impl ClusterSessionBackend for RedisClusterBackend {
         let ids_key = self.ids_key();
         let ttl = self.ttl_secs;
         Box::pin(async move {
-            let _ = self.redis.expire(&key, ttl).await;
-            let _ = self.redis.expire(&ids_key, ttl).await;
+            let (_, _) = tokio::join!(self.redis.expire(&key, ttl), self.redis.expire(&ids_key, ttl));
             Ok(())
         })
     }
@@ -409,8 +410,8 @@ impl ClusterSessionBackend for RedisClusterBackend {
         let ids_key = self.ids_key();
         let id = id.to_string();
         Box::pin(async move {
-            let del_n = self.redis.del(&key).await?;
-            let _ = self.redis.srem(&ids_key, &id).await;
+            let (del_res, _) = tokio::join!(self.redis.del(&key), self.redis.srem(&ids_key, &id));
+            let del_n = del_res?;
             Ok(del_n > 0)
         })
     }

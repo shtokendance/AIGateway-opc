@@ -8,13 +8,21 @@ use redis::cluster_async::ClusterConnection;
 use redis::sentinel::{SentinelClient, SentinelNodeConnectionInfo, SentinelServerType};
 use redis::streams::StreamReadReply;
 use redis::{FromRedisValue, RedisConnectionInfo, Value};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 /// Unified async Redis client supporting `single`, `cluster`, and `sentinel`
 /// topologies identically to `unla` (`redis.NewUniversalClient`).
+///
+/// Non-blocking commands share a cached multiplexed connection (`MultiplexedConnection` /
+/// `ClusterConnection`, both `Clone` and safe for concurrent pipelining) with automatic
+/// reconnect on transport errors. Blocking stream readers (`RedisStreamReader`) allocate
+/// their own dedicated persistent connection so `XREAD BLOCK` never head-of-line blocks
+/// regular commands.
 #[derive(Clone)]
 pub struct UniversalRedis {
     inner: RedisBackend,
+    shared: Arc<RwLock<Option<UniversalConn>>>,
+    connect_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -24,18 +32,31 @@ enum RedisBackend {
     Sentinel(Arc<Mutex<SentinelClient>>),
 }
 
+#[derive(Clone)]
 enum UniversalConn {
     Single(MultiplexedConnection),
     Cluster(ClusterConnection),
 }
 
 impl UniversalConn {
-    async fn query<T: FromRedisValue>(&mut self, cmd: &redis::Cmd) -> Result<T, String> {
+    async fn query_raw<T: FromRedisValue>(&mut self, cmd: &redis::Cmd) -> redis::RedisResult<T> {
         match self {
-            UniversalConn::Single(c) => cmd.query_async(c).await.map_err(|e| format!("redis cmd: {e}")),
-            UniversalConn::Cluster(c) => cmd.query_async(c).await.map_err(|e| format!("redis cluster cmd: {e}")),
+            UniversalConn::Single(c) => cmd.query_async(c).await,
+            UniversalConn::Cluster(c) => cmd.query_async(c).await,
         }
     }
+
+    async fn query<T: FromRedisValue>(&mut self, cmd: &redis::Cmd) -> Result<T, String> {
+        self.query_raw(cmd).await.map_err(|e| format!("redis cmd: {e}"))
+    }
+}
+
+fn is_reconnectable_redis_err(e: &redis::RedisError) -> bool {
+    e.is_io_error()
+        || e.is_connection_dropped()
+        || e.is_connection_refusal()
+        || e.is_timeout()
+        || e.is_cluster_error()
 }
 
 /// Splits semicolon/comma-separated Redis node addresses (matching `unla/pkg/utils:SplitByMultipleDelimiters`).
@@ -95,9 +116,7 @@ impl UniversalRedis {
                 let client = builder
                     .build()
                     .map_err(|e| format!("redis cluster client init: {e}"))?;
-                Ok(Self {
-                    inner: RedisBackend::Cluster(client),
-                })
+                Ok(Self::new_with_backend(RedisBackend::Cluster(client)))
             }
             "sentinel" => {
                 if cfg.master_name.trim().is_empty() {
@@ -124,9 +143,7 @@ impl UniversalRedis {
                     SentinelServerType::Master,
                 )
                 .map_err(|e| format!("redis sentinel client init: {e}"))?;
-                Ok(Self {
-                    inner: RedisBackend::Sentinel(Arc::new(Mutex::new(client))),
-                })
+                Ok(Self::new_with_backend(RedisBackend::Sentinel(Arc::new(Mutex::new(client)))))
             }
             _ => {
                 let url = format_node_url(&addrs[0], &cfg.username, &cfg.password, Some(cfg.db));
@@ -135,12 +152,18 @@ impl UniversalRedis {
         }
     }
 
+    fn new_with_backend(inner: RedisBackend) -> Self {
+        Self {
+            inner,
+            shared: Arc::new(RwLock::new(None)),
+            connect_lock: Arc::new(Mutex::new(())),
+        }
+    }
+
     /// Constructs a single-node `UniversalRedis` from a standard `redis://` URL.
     pub fn from_url(url: &str) -> Result<Self, String> {
         let client = redis::Client::open(url).map_err(|e| format!("redis single client init: {e}"))?;
-        Ok(Self {
-            inner: RedisBackend::Single(client),
-        })
+        Ok(Self::new_with_backend(RedisBackend::Single(client)))
     }
 
     pub fn mode_name(&self) -> &'static str {
@@ -151,7 +174,7 @@ impl UniversalRedis {
         }
     }
 
-    async fn conn(&self) -> Result<UniversalConn, String> {
+    async fn fresh_conn(&self) -> Result<UniversalConn, String> {
         match &self.inner {
             RedisBackend::Single(c) => c
                 .get_multiplexed_async_connection()
@@ -173,19 +196,42 @@ impl UniversalRedis {
         }
     }
 
+    async fn shared_conn(&self) -> Result<UniversalConn, String> {
+        if let Some(c) = self.shared.read().await.as_ref() {
+            return Ok(c.clone());
+        }
+        let _guard = self.connect_lock.lock().await;
+        if let Some(c) = self.shared.read().await.as_ref() {
+            return Ok(c.clone());
+        }
+        let conn = self.fresh_conn().await?;
+        *self.shared.write().await = Some(conn.clone());
+        Ok(conn)
+    }
+
+    async fn query_shared<T: FromRedisValue>(&self, cmd: &redis::Cmd) -> Result<T, String> {
+        let mut c = self.shared_conn().await?;
+        match c.query_raw(cmd).await {
+            Ok(v) => Ok(v),
+            Err(e) if is_reconnectable_redis_err(&e) => {
+                *self.shared.write().await = None;
+                let mut fresh = self.shared_conn().await?;
+                fresh.query(cmd).await
+            }
+            Err(e) => Err(format!("redis cmd: {e}")),
+        }
+    }
+
     pub async fn ping(&self) -> Result<(), String> {
-        let mut c = self.conn().await?;
-        let _: String = c.query(&redis::cmd("PING")).await?;
+        let _: String = self.query_shared(&redis::cmd("PING")).await?;
         Ok(())
     }
 
     pub async fn get_string(&self, key: &str) -> Result<Option<String>, String> {
-        let mut c = self.conn().await?;
-        c.query(redis::cmd("GET").arg(key)).await
+        self.query_shared(redis::cmd("GET").arg(key)).await
     }
 
     pub async fn set_string(&self, key: &str, value: &str, ttl_secs: Option<u64>) -> Result<(), String> {
-        let mut c = self.conn().await?;
         let mut cmd = redis::cmd("SET");
         cmd.arg(key).arg(value);
         if let Some(ttl) = ttl_secs
@@ -193,18 +239,16 @@ impl UniversalRedis {
         {
             cmd.arg("EX").arg(ttl);
         }
-        let _: () = c.query(&cmd).await?;
+        let _: () = self.query_shared(&cmd).await?;
         Ok(())
     }
 
     pub async fn del(&self, key: &str) -> Result<i64, String> {
-        let mut c = self.conn().await?;
-        c.query(redis::cmd("DEL").arg(key)).await
+        self.query_shared(redis::cmd("DEL").arg(key)).await
     }
 
     pub async fn exists(&self, key: &str) -> Result<bool, String> {
-        let mut c = self.conn().await?;
-        let n: i64 = c.query(redis::cmd("EXISTS").arg(key)).await?;
+        let n: i64 = self.query_shared(redis::cmd("EXISTS").arg(key)).await?;
         Ok(n > 0)
     }
 
@@ -212,25 +256,21 @@ impl UniversalRedis {
         if ttl_secs == 0 {
             return Ok(());
         }
-        let mut c = self.conn().await?;
-        let _: i64 = c.query(redis::cmd("EXPIRE").arg(key).arg(ttl_secs)).await?;
+        let _: i64 = self.query_shared(redis::cmd("EXPIRE").arg(key).arg(ttl_secs)).await?;
         Ok(())
     }
 
     pub async fn sadd(&self, key: &str, member: &str) -> Result<(), String> {
-        let mut c = self.conn().await?;
-        let _: i64 = c.query(redis::cmd("SADD").arg(key).arg(member)).await?;
+        let _: i64 = self.query_shared(redis::cmd("SADD").arg(key).arg(member)).await?;
         Ok(())
     }
 
     pub async fn srem(&self, key: &str, member: &str) -> Result<i64, String> {
-        let mut c = self.conn().await?;
-        c.query(redis::cmd("SREM").arg(key).arg(member)).await
+        self.query_shared(redis::cmd("SREM").arg(key).arg(member)).await
     }
 
     pub async fn sismember(&self, key: &str, member: &str) -> Result<bool, String> {
-        let mut c = self.conn().await?;
-        let n: i64 = c.query(redis::cmd("SISMEMBER").arg(key).arg(member)).await?;
+        let n: i64 = self.query_shared(redis::cmd("SISMEMBER").arg(key).arg(member)).await?;
         Ok(n > 0)
     }
 
@@ -242,7 +282,6 @@ impl UniversalRedis {
         maxlen: usize,
         fields: &[(&str, &str)],
     ) -> Result<String, String> {
-        let mut c = self.conn().await?;
         let mut cmd = redis::cmd("XADD");
         cmd.arg(stream);
         if maxlen > 0 {
@@ -252,7 +291,7 @@ impl UniversalRedis {
         for (k, v) in fields {
             cmd.arg(*k).arg(*v);
         }
-        c.query(&cmd).await
+        self.query_shared(&cmd).await
     }
 
     /// Reads new entries from a Redis Stream (`XREAD BLOCK <ms> COUNT 10 STREAMS <stream> <last_id>`),
@@ -263,7 +302,7 @@ impl UniversalRedis {
         last_id: &str,
         block_ms: usize,
     ) -> Result<Vec<(String, BTreeMap<String, String>)>, String> {
-        let mut c = self.conn().await?;
+        let mut c = self.fresh_conn().await?;
         xread_block_on_conn(&mut c, stream, last_id, block_ms).await
     }
 
@@ -292,7 +331,7 @@ impl RedisStreamReader {
         block_ms: usize,
     ) -> Result<Vec<(String, BTreeMap<String, String>)>, String> {
         if self.conn.is_none() {
-            self.conn = Some(self.client.conn().await?);
+            self.conn = Some(self.client.fresh_conn().await?);
         }
         let conn = self.conn.as_mut().expect("redis stream connection initialized");
         match xread_block_on_conn(conn, stream, last_id, block_ms).await {

@@ -337,7 +337,7 @@ async fn dispatch_mcp(
                     r
                 } else {
                     let mut r = async {
-                        tracing::info!("request started");
+                        tracing::debug!("request started");
                         match (method.clone(), suffix.as_str()) {
                             (Method::GET, "/sse") => {
                                 handle_sse_connect(&state, &ep, &uri, &headers, verified_jwt_claims).await
@@ -406,9 +406,9 @@ async fn dispatch_mcp(
     if status_u16 >= 500 {
         tracing::error!(parent: &req_span, status = status_u16, latency_s = elapsed, "request completed with server error");
     } else if status_u16 >= 400 {
-        tracing::warn!(parent: &req_span, status = status_u16, latency_s = elapsed, "request completed with client error");
+        tracing::debug!(parent: &req_span, status = status_u16, latency_s = elapsed, "request completed with client error");
     } else {
-        tracing::info!(parent: &req_span, status = status_u16, latency_s = elapsed, "request completed successfully");
+        tracing::debug!(parent: &req_span, status = status_u16, latency_s = elapsed, "request completed successfully");
     }
     state
         .metrics
