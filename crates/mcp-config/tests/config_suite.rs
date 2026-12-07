@@ -202,6 +202,15 @@ fn own_configs_match_unla_schema_and_defaults() {
     let exp_cfg = MCPConfig::from_yaml(include_str!("../../../configs/proxy-mcp-exp.yaml")).unwrap();
     exp_cfg.validate().unwrap();
 
+    // Verify Docker Compose unified gateway.yaml parses cleanly for both Gateway and ApiServer
+    let docker_yaml = include_str!("../../../deploy/docker/gateway.yaml");
+    let docker_gw = GatewayAppConfig::from_yaml_with_env(docker_yaml).expect("deploy/docker/gateway.yaml gateway parse");
+    let docker_api =
+        ApiServerAppConfig::from_yaml_with_env(docker_yaml).expect("deploy/docker/gateway.yaml apiserver parse");
+    assert_eq!(docker_gw.storage.database.db_type, "postgres");
+    assert_eq!(docker_api.database.dbname, "gateway-opc");
+    assert_eq!(docker_api.web.direct_mcp_gateway_modifier, ":3071");
+
     // Verify `.env` parser
     let parsed = parse_dotenv("# comment\nexport FOO=\"bar\"\nBAZ='qux'\nPLAIN=123\n");
     assert_eq!(parsed.get("FOO").map(String::as_str), Some("bar"));

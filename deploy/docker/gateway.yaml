@@ -1,0 +1,99 @@
+port: 5235
+pid: "/data/bl-mcp-gateway.pid"
+reload_interval: "600s"
+reload_switch: true
+
+logger:
+  level: "${LOGGER_LEVEL:info}"
+  format: "${LOGGER_FORMAT:json}"
+  output: "stdout"
+  time_zone: "${TZ:Asia/Shanghai}"
+
+i18n:
+  path: "/etc/bl-mcp-gateway/i18n"
+
+super_admin:
+  username: "${SUPER_ADMIN_USERNAME:admin}"
+  password: "${SUPER_ADMIN_PASSWORD:admin}"
+
+jwt:
+  secret_key: "${APISERVER_JWT_SECRET_KEY:change-me-in-production-32-bytes!}"
+  duration: "${APISERVER_JWT_DURATION:24h}"
+
+database:
+  type: "${DB_TYPE:postgres}"
+  host: "${POSTGRES_HOST:db}"
+  port: ${POSTGRES_PORT:5432}
+  user: "${POSTGRES_USER:root}"
+  password: "${POSTGRES_PASSWORD:change-me}"
+  dbname: "${POSTGRES_DB:gateway-opc}"
+  sslmode: "${POSTGRES_SSLMODE:disable}"
+
+storage:
+  type: "db"
+  revision_history_limit: ${REVISION_HISTORY_LIMIT:10}
+  database:
+    type: "${DB_TYPE:postgres}"
+    host: "${POSTGRES_HOST:db}"
+    port: ${POSTGRES_PORT:5432}
+    user: "${POSTGRES_USER:root}"
+    password: "${POSTGRES_PASSWORD:change-me}"
+    dbname: "${POSTGRES_DB:gateway-opc}"
+    sslmode: "${POSTGRES_SSLMODE:disable}"
+
+notifier:
+  role: "both"
+  type: "redis"
+  redis:
+    cluster_type: "${REDIS_CLUSTER_TYPE:single}"
+    addr: "${REDIS_ADDR:redis:6379}"
+    password: "${REDIS_PASSWORD:}"
+    db: ${REDIS_DB:6}
+    topic: "${REDIS_RELOAD_TOPIC:gateway_opc:reload}"
+
+session:
+  type: "redis"
+  redis:
+    cluster_type: "${REDIS_CLUSTER_TYPE:single}"
+    addr: "${REDIS_ADDR:redis:6379}"
+    password: "${REDIS_PASSWORD:}"
+    db: ${REDIS_DB:6}
+    prefix: "${REDIS_SESSION_PREFIX:gateway_opc:session}"
+    topic: "${REDIS_SESSION_TOPIC:gateway_opc:session:stream}"
+    ttl: "${REDIS_SESSION_TTL:24h}"
+
+auth:
+  oauth2:
+    issuer: "${PUBLIC_GATEWAY_URL:http://localhost:3071}"
+    storage:
+      type: "redis"
+      redis:
+        cluster_type: "${REDIS_CLUSTER_TYPE:single}"
+        addr: "${REDIS_ADDR:redis:6379}"
+        password: "${REDIS_PASSWORD:}"
+        db: ${REDIS_DB:6}
+
+tool_access:
+  internal_network:
+    enabled: ${INTERNAL_NETWORK_VALIDATION_ENABLED:false}
+    allowlist: "${INTERNAL_NETWORK_ALLOWLIST:127.0.0.1/32,localhost}"
+
+metrics:
+  enabled: true
+  path: "/metrics"
+  namespace: "mcp_gateway"
+
+mcp:
+  capabilities_refresh_interval: "120s"
+  capabilities_cache_ttl: "5m"
+
+web:
+  api_base_url: "/api"
+  ws_base_url: "/ws"
+  mcp_gateway_base_url: "${PUBLIC_GATEWAY_URL:http://localhost:3071}"
+  direct_mcp_gateway_modifier: "${DIRECT_GATEWAY_MODIFIER::3071}"
+  gateway_service_base_url: "${PUBLIC_GATEWAY_URL:http://localhost:3071}"
+  base_url: "/"
+  debug_mode: false
+  enable_experimental: true
+  llm_config_admin_only: false

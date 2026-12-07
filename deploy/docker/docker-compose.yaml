@@ -1,17 +1,159 @@
+# Full self-contained separated Frontend + Backend stack (PostgreSQL + Redis + Migrate + Backend + Frontend)
+#
+# Quick start:
+#   cp deploy/docker/.env.example deploy/docker/.env
+#   docker compose -f deploy/docker/docker-compose.yaml --env-file deploy/docker/.env up -d --build
+#
+# To reuse existing PostgreSQL (`db`) and Redis (`redis`) on an external Docker network,
+# use `deploy/docker/docker-compose.external-infra.yaml` instead.
+
 services:
-  bl-mcp-gateway:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    container_name: bl-mcp-gateway-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-gateway-opc}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-root} -d ${POSTGRES_DB:-gateway-opc}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    container_name: bl-mcp-gateway-redis
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes
+        else
+          exec redis-server --appendonly yes
+        fi
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" ping; else redis-cli ping; fi | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-    ports:
-      - "5235:5235"
-    volumes:
-      - ../../data:/app/data
-      - ../../configs:/etc/bl-mcp-gateway:ro
+      args:
+        RUST_IMAGE: ${RUST_IMAGE:-rust:1.90-bookworm}
+        DEBIAN_IMAGE: ${DEBIAN_IMAGE:-debian:12-slim}
+        APT_MIRROR: ${APT_MIRROR:-}
+        CARGO_MIRROR: ${CARGO_MIRROR:-}
+    image: bl-mcp-gateway-backend:latest
+    container_name: bl-mcp-gateway-migrate
     environment:
-      - HOST=0.0.0.0
-      - PORT=5235
-      - GATEWAY_STORAGE_TYPE=db
-      - GATEWAY_DB_TYPE=sqlite
-      - GATEWAY_DB_NAME=/app/data/unla.db
+      POSTGRES_HOST: ${POSTGRES_HOST:-db}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-gateway-opc}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+    command: ["migrate", "up", "--conf", "/etc/bl-mcp-gateway/gateway.yaml"]
+    volumes:
+      - ./gateway.yaml:/etc/bl-mcp-gateway/gateway.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  bl-mcp-gateway:
+    image: bl-mcp-gateway-backend:latest
+    container_name: bl-mcp-gateway-backend
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5235
+      SKIP_AUTO_MIGRATE: "true"
+      POSTGRES_HOST: ${POSTGRES_HOST:-db}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-gateway-opc}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-6}
+      PUBLIC_GATEWAY_URL: ${PUBLIC_GATEWAY_URL:-http://localhost:3071}
+      DIRECT_GATEWAY_MODIFIER: ${DIRECT_GATEWAY_MODIFIER:-:3071}
+      SUPER_ADMIN_USERNAME: ${SUPER_ADMIN_USERNAME:-admin}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-admin}
+      APISERVER_JWT_SECRET_KEY: ${APISERVER_JWT_SECRET_KEY:-change-me-in-production-32-bytes!}
+      INTERNAL_NETWORK_VALIDATION_ENABLED: ${INTERNAL_NETWORK_VALIDATION_ENABLED:-false}
+      INTERNAL_NETWORK_ALLOWLIST: ${INTERNAL_NETWORK_ALLOWLIST:-127.0.0.1/32,localhost}
+    command:
+      [
+        "--mode",
+        "allinone",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "5235",
+        "--conf",
+        "/etc/bl-mcp-gateway/gateway.yaml",
+        "--skip-migrate",
+      ]
+    ports:
+      - "${BACKEND_PORT:-3071}:5235"
+    volumes:
+      - ./gateway.yaml:/etc/bl-mcp-gateway/gateway.yaml:ro
+      - gateway_data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:5235/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     restart: unless-stopped
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+    image: bl-mcp-gateway-frontend:latest
+    container_name: bl-mcp-gateway-frontend
+    ports:
+      - "${FRONTEND_PORT:-3070}:80"
+    depends_on:
+      bl-mcp-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || curl -sf http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 3s
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  redis_data:
+  gateway_data:

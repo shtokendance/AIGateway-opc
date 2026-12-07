@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1.7
+ARG NODE_IMAGE=node:22-alpine
+ARG NGINX_IMAGE=nginx:1.27-alpine
+
+FROM ${NODE_IMAGE} AS web-builder
+
+# Optional registry mirror (e.g. https://registry.npmmirror.com)
+ARG NPM_REGISTRY=
+
+WORKDIR /web
+RUN if [ -n "${NPM_REGISTRY}" ]; then \
+      npm config set registry "${NPM_REGISTRY}"; \
+    fi \
+    && npm install -g pnpm@9.15.0
+
+COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    if [ -n "${NPM_REGISTRY}" ]; then \
+      pnpm config set registry "${NPM_REGISTRY}"; \
+    fi \
+    && pnpm install --frozen-lockfile
+
+COPY web ./
+RUN ./node_modules/.bin/vite build
+
+FROM ${NGINX_IMAGE}
+
+COPY deploy/docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=web-builder /web/dist /usr/share/nginx/html
+
+EXPOSE 80

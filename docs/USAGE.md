@@ -481,10 +481,17 @@ curl -N -H "Mcp-Session-Id: $SID" -H "Last-Event-ID: 1" http://127.0.0.1:5235/ga
 
 仓库已内置开箱即用的部署清单：
 
-- **Docker 镜像构建**：[deploy/docker/Dockerfile](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/Dockerfile)
-- **Docker Compose 启动**：[deploy/docker/docker-compose.yaml](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/docker-compose.yaml)
+- **后端镜像构建**：[deploy/docker/Dockerfile](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/Dockerfile)（Rust 1.90 多阶段 + BuildKit 缓存 + `debian:12-slim`）
+- **前端镜像构建**：[deploy/docker/Dockerfile.web](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/Dockerfile.web)（Node 22 + pnpm 9.15 构建 `web/` -> Nginx 托管 SPA + [nginx.conf](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/nginx.conf) 反代 `/api/*`、`/ws/*`）
+- **Docker Compose（前后端分离，自带 PostgreSQL + Redis + 前置 `migrate`）**：[deploy/docker/docker-compose.yaml](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/docker-compose.yaml)
   ```bash
-  docker compose -f deploy/docker/docker-compose.yaml up -d --build
+  cp deploy/docker/.env.example deploy/docker/.env
+  # 按需修改 deploy/docker/.env 中的端口、密码、PUBLIC_GATEWAY_URL 与国内镜像加速参数
+  docker compose -f deploy/docker/docker-compose.yaml --env-file deploy/docker/.env up -d --build
+  ```
+- **Docker Compose（复用现有外部 `db` + `redis` 网络）**：[deploy/docker/docker-compose.external-infra.yaml](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/docker/docker-compose.external-infra.yaml)
+  ```bash
+  docker compose -f deploy/docker/docker-compose.external-infra.yaml --env-file deploy/docker/.env up -d --build
   ```
 - **Kubernetes Deployment + Service**（已内置 `initContainers` 执行 `bl-mcp-gateway migrate up`，主容器启用 `--skip-migrate` 及 `/healthz` `/ready` 探针）：[deploy/k8s/deployment.yaml](file:///Users/fangqq/Code/bl-mcp-gateway/deploy/k8s/deployment.yaml)
   ```bash
