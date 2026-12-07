@@ -26,6 +26,15 @@
 __pycache__/
 *.py[cod]
 
+# Frontend (Node / Vite)
+node_modules/
+/web/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
 # OS & editor files
 .DS_Store
 ._*
