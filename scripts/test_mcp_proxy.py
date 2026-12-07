@@ -364,6 +364,159 @@ def run_echo_server(host: str, port: int) -> None:
         pass
 
 
+def percentile(sorted_vals: list[float], p: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, max(0, int(round((len(sorted_vals) - 1) * p))))
+    return sorted_vals[idx]
+
+
+def run_poll_test(args: argparse.Namespace) -> int:
+    url = args.url
+    secret = args.secret or os.environ.get("MCP_JWT_SECRET", "")
+    if not secret:
+        print("错误：轮询测试需要提供 --secret 或 MCP_JWT_SECRET 环境变量。", file=sys.stderr)
+        return 1
+
+    claims = json.loads(args.claims)
+    tool_args = json.loads(args.args)
+    target_tool = args.tool or "list_schemas"
+    total_rounds = args.rounds  # <= 0 表示无限轮询，Ctrl-C 退出
+    interval = max(0.0, args.interval)
+
+    print(
+        f"Polling MCP Proxy: {url} | tool={target_tool} | rounds={'infinite' if total_rounds <= 0 else total_rounds} | interval={interval}s | reuse_session={args.reuse_session}",
+        flush=True,
+    )
+
+    stats: dict[str, list[float]] = {"initialize": [], "tools/list": [], "tools/call": [], "delete": []}
+    ok_rounds = 0
+    fail_rounds = 0
+    shared_sid: str | None = None
+    round_no = 0
+    started_all = time.perf_counter()
+
+    def ensure_session() -> tuple[str | None, float]:
+        t0 = time.perf_counter()
+        st, hdrs, body = http_json_rpc(
+            url,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "mcp-proxy-poller", "version": "1.0.0"},
+                },
+            },
+            timeout=args.timeout,
+        )
+        ms = (time.perf_counter() - t0) * 1000.0
+        if st != 200 or not hdrs.get("mcp-session-id"):
+            raise RuntimeError(f"initialize failed: HTTP {st} body={body}")
+        sid = hdrs["mcp-session-id"]
+        http_json_rpc(
+            url,
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            session_id=sid,
+            timeout=args.timeout,
+        )
+        return sid, ms
+
+    try:
+        while total_rounds <= 0 or round_no < total_rounds:
+            round_no += 1
+            round_sid = shared_sid
+            try:
+                if not round_sid:
+                    round_sid, init_ms = ensure_session()
+                    stats["initialize"].append(init_ms)
+                    if args.reuse_session:
+                        shared_sid = round_sid
+                else:
+                    init_ms = 0.0
+
+                # tools/list (anonymous)
+                t_l = time.perf_counter()
+                st_l, _, body_l = http_json_rpc(
+                    url,
+                    {"jsonrpc": "2.0", "id": round_no * 10 + 1, "method": "tools/list", "params": {}},
+                    session_id=round_sid,
+                    timeout=args.timeout,
+                )
+                list_ms = (time.perf_counter() - t_l) * 1000.0
+                if st_l != 200 or not isinstance(body_l, dict) or "error" in body_l:
+                    raise RuntimeError(f"tools/list failed: HTTP {st_l} body={body_l}")
+                tools_cnt = len((body_l.get("result") or {}).get("tools") or [])
+                stats["tools/list"].append(list_ms)
+
+                # tools/call (signed JWT)
+                token = sign_jwt(claims, secret, alg=args.alg)
+                t_c = time.perf_counter()
+                st_c, _, body_c = http_json_rpc(
+                    url,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": round_no * 10 + 2,
+                        "method": "tools/call",
+                        "params": {"name": target_tool, "arguments": tool_args},
+                    },
+                    session_id=round_sid,
+                    token=token,
+                    timeout=args.timeout,
+                )
+                call_ms = (time.perf_counter() - t_c) * 1000.0
+                if st_c != 200 or not isinstance(body_c, dict) or "error" in body_c:
+                    raise RuntimeError(f"tools/call failed: HTTP {st_c} body={body_c}")
+                res_obj = body_c.get("result") or {}
+                if res_obj.get("isError") is True or res_obj.get("error") is True:
+                    raise RuntimeError(f"tools/call returned tool error: {res_obj}")
+                stats["tools/call"].append(call_ms)
+
+                del_ms = 0.0
+                if not args.reuse_session and round_sid:
+                    t_d = time.perf_counter()
+                    st_d = delete_session(url, round_sid, timeout=args.timeout)
+                    del_ms = (time.perf_counter() - t_d) * 1000.0
+                    if st_d != 200:
+                        raise RuntimeError(f"DELETE session failed: HTTP {st_d}")
+                    stats["delete"].append(del_ms)
+
+                ok_rounds += 1
+                print(
+                    f"[#{round_no:03d}] OK | tools={tools_cnt} | init={init_ms:.1f}ms list={list_ms:.1f}ms call={call_ms:.1f}ms del={del_ms:.1f}ms",
+                    flush=True,
+                )
+            except Exception as exc:
+                fail_rounds += 1
+                print(f"[#{round_no:03d}] FAIL | {exc}", flush=True)
+                if args.reuse_session:
+                    shared_sid = None
+
+            if interval > 0 and (total_rounds <= 0 or round_no < total_rounds):
+                time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\n收到 Ctrl-C，停止轮询。", flush=True)
+    finally:
+        if shared_sid:
+            st_d = delete_session(url, shared_sid, timeout=args.timeout)
+            print(f"清理复用会话 DELETE -> HTTP {st_d}", flush=True)
+
+    elapsed = time.perf_counter() - started_all
+    print("\n================ 轮询统计 ================")
+    print(f"总轮次: {ok_rounds + fail_rounds} | 成功: {ok_rounds} | 失败: {fail_rounds} | 总耗时: {elapsed:.2f}s")
+    for k in ["initialize", "tools/list", "tools/call", "delete"]:
+        vals = sorted(stats[k])
+        if not vals:
+            continue
+        avg = sum(vals) / len(vals)
+        print(
+            f"  {k:<11} n={len(vals):<4} min={vals[0]:6.1f}ms  avg={avg:6.1f}ms  p50={percentile(vals, 0.50):6.1f}ms  p95={percentile(vals, 0.95):6.1f}ms  p99={percentile(vals, 0.99):6.1f}ms  max={vals[-1]:6.1f}ms"
+        )
+    return 0 if fail_rounds == 0 else 1
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="bl-mcp-gateway MCP 代理测试工具")
     p.add_argument("--url", default=DEFAULT_URL, help=f"MCP 代理地址 (默认: {DEFAULT_URL})")
@@ -377,6 +530,9 @@ def main() -> int:
     p.add_argument("--tool", default="", help="要调用的工具名（默认取 tools/list 返回的第一个工具）")
     p.add_argument("--args", default="{}", help="tools/call 传入的 JSON arguments")
     p.add_argument("--timeout", type=int, default=15, help="单次请求超时秒数")
+    p.add_argument("--rounds", type=int, default=None, help="开启轮询压测模式：指定轮询次数（0 表示无限轮询直到 Ctrl-C）")
+    p.add_argument("--interval", type=float, default=0.5, help="轮询间隔秒数（默认 0.5s）")
+    p.add_argument("--reuse-session", action="store_true", help="轮询时复用同一个 Mcp-Session-Id（默认每轮完整测建连+销毁）")
     p.add_argument("--serve-echo", type=int, default=0, metavar="PORT", help="启动下游回显测试服务并监听指定端口")
     p.add_argument("--bind", default="0.0.0.0", help="--serve-echo 监听地址（默认 0.0.0.0）")
     args = p.parse_args()
@@ -384,6 +540,8 @@ def main() -> int:
     if args.serve_echo > 0:
         run_echo_server(args.bind, args.serve_echo)
         return 0
+    if args.rounds is not None:
+        return run_poll_test(args)
     return run_client_test(args)
 
 
