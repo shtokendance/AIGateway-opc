@@ -21,7 +21,9 @@ use crate::capabilities::CapabilitiesCache;
 use crate::chat_store::ChatStore;
 use crate::i18n::Lang;
 use crate::jwt::{JwtClaims, JwtService};
-use crate::openapi::import_openapi_spec_with_tenant_prefix;
+use crate::openapi::{
+    OpenApiImportOptions, extract_openapi_metadata, import_openapi_spec_with_options, url_safe_slug,
+};
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -97,6 +99,7 @@ pub fn apiserver_router(state: ApiState) -> Router {
             post(activate_config_version),
         )
         .route("/mcp/capabilities/{tenant}/{name}", get(get_capabilities))
+        .route("/openapi/preview", post(preview_openapi))
         .route("/openapi/import", post(import_openapi))
         .route("/chat/sessions", get(list_chat_sessions))
         .route("/chat/sessions/{id}", delete(delete_chat_session))
@@ -1306,11 +1309,39 @@ async fn get_capabilities(
 #[derive(Deserialize)]
 struct OpenApiQuery {
     #[serde(default)]
-    name: String,
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
     #[serde(default = "default_tenant")]
     tenant: String,
     #[serde(default)]
     prefix: String,
+}
+
+async fn preview_openapi(headers: HeaderMap, body: Bytes) -> Response {
+    let ct = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let raw_spec = if ct.contains("multipart/form-data") {
+        extract_multipart_openapi(ct, &body).file_spec
+    } else {
+        String::from_utf8_lossy(&body).into_owned()
+    };
+
+    match extract_openapi_metadata(&raw_spec) {
+        Ok(meta) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "success",
+                "data": meta
+            })),
+        )
+            .into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
 }
 
 async fn import_openapi(
@@ -1325,40 +1356,59 @@ async fn import_openapi(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let is_multipart = ct.contains("multipart/form-data");
-    let (raw_spec, tenant_override, prefix_override) = if is_multipart {
+    let form = if is_multipart {
         extract_multipart_openapi(ct, &body)
     } else {
-        (String::from_utf8_lossy(&body).into_owned(), None, None)
+        MultipartOpenApiForm {
+            file_spec: String::from_utf8_lossy(&body).into_owned(),
+            ..Default::default()
+        }
     };
     let lang = Lang::from_headers(&headers);
     // Match `unla/internal/apiserver/handler/openapi.go:99-104`: explicit empty tenantName in multipart form -> 400.
-    if is_multipart && tenant_override.as_deref().is_some_and(|s| s.trim().is_empty()) {
+    if is_multipart && form.tenant.as_deref().is_some_and(|s| s.trim().is_empty()) {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": lang.msg("ErrorTenantRequired") })),
         )
             .into_response();
     }
-    let tenant = tenant_override.filter(|s| !s.trim().is_empty()).unwrap_or(q.tenant);
-    let prefix = prefix_override.filter(|s| !s.trim().is_empty()).unwrap_or(q.prefix);
+    let tenant = form.tenant.filter(|s| !s.trim().is_empty()).unwrap_or(q.tenant);
+    let prefix = form.prefix.filter(|s| !s.trim().is_empty()).unwrap_or(q.prefix);
+    let name_opt = form.name.or(q.name);
+    let description_opt = form.description.or(q.description);
+    let version_opt = form.version.or(q.version);
+
+    if name_opt.as_deref().is_some_and(|s| s.trim().is_empty()) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "service name is required" })),
+        )
+            .into_response();
+    }
 
     let tenant_rec = match check_tenant_permission(&st, &claims, &tenant, None, lang).await {
         Ok(t) => t,
         Err((code, msg)) => return (code, Json(json!({ "error": msg }))).into_response(),
     };
 
-    let mut cfg = match import_openapi_spec_with_tenant_prefix(
-        &raw_spec,
-        &q.name,
-        &tenant_rec.name,
-        &tenant_rec.prefix,
-        &prefix,
+    let mut cfg = match import_openapi_spec_with_options(
+        &form.file_spec,
+        &OpenApiImportOptions {
+            name: name_opt.as_deref(),
+            description: description_opt.as_deref(),
+            version: version_opt.as_deref(),
+            tenant: &tenant_rec.name,
+            tenant_prefix: &tenant_rec.prefix,
+            prefix: &prefix,
+        },
     ) {
         Ok(c) => c,
         Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
     };
 
-    if q.name.trim().is_empty()
+    // Only auto-suffix colliding names when caller did not explicitly specify a service name.
+    if name_opt.is_none()
         && let Ok(Some(_)) = st.store.get(&tenant_rec.name, &cfg.name).await
     {
         let suffix = &uuid::Uuid::new_v4().simple().to_string()[..4];
@@ -1370,7 +1420,11 @@ async fn import_openapi(
         if let Some(r) = cfg.routers.first_mut() {
             r.server = new_name;
             if prefix.trim().is_empty() {
-                r.prefix = format!("{}/{}", tenant_rec.prefix.trim_end_matches('/'), cfg.name);
+                r.prefix = format!(
+                    "{}/{}",
+                    tenant_rec.prefix.trim_end_matches('/'),
+                    url_safe_slug(&cfg.name)
+                );
             }
         }
     }
@@ -1411,35 +1465,66 @@ async fn import_openapi(
         .into_response()
 }
 
-fn extract_multipart_openapi(content_type: &str, body: &[u8]) -> (String, Option<String>, Option<String>) {
+#[derive(Default)]
+struct MultipartOpenApiForm {
+    file_spec: String,
+    tenant: Option<String>,
+    prefix: Option<String>,
+    name: Option<String>,
+    description: Option<String>,
+    version: Option<String>,
+}
+
+fn multipart_field_name(headers: &str) -> Option<&str> {
+    for line in headers.lines() {
+        let lower = line.to_ascii_lowercase();
+        if !lower.starts_with("content-disposition:") {
+            continue;
+        }
+        for seg in line.split(';').skip(1) {
+            let trimmed = seg.trim();
+            if let Some(rest) = trimmed.strip_prefix("name=\"")
+                && let Some(end) = rest.find('"')
+            {
+                return Some(&rest[..end]);
+            }
+        }
+    }
+    None
+}
+
+fn extract_multipart_openapi(content_type: &str, body: &[u8]) -> MultipartOpenApiForm {
     let boundary = content_type
         .split(';')
         .find_map(|p| p.trim().strip_prefix("boundary="))
         .map(|b| b.trim_matches('"'))
         .unwrap_or("");
     if boundary.is_empty() {
-        return (String::from_utf8_lossy(body).into_owned(), None, None);
+        return MultipartOpenApiForm {
+            file_spec: String::from_utf8_lossy(body).into_owned(),
+            ..Default::default()
+        };
     }
     let text = String::from_utf8_lossy(body);
     let delim = format!("--{boundary}");
-    let mut file_spec = String::new();
-    let mut tenant = None;
-    let mut prefix = None;
+    let mut form = MultipartOpenApiForm::default();
 
     for part in text.split(&delim) {
         let Some((hdrs, content)) = part.split_once("\r\n\r\n").or_else(|| part.split_once("\n\n")) else {
             continue;
         };
         let val = content.trim_end_matches("\r\n").trim_end_matches('\n').to_string();
-        if hdrs.contains("name=\"file\"") {
-            file_spec = val;
-        } else if hdrs.contains("name=\"tenantName\"") {
-            tenant = Some(val);
-        } else if hdrs.contains("name=\"prefix\"") {
-            prefix = Some(val);
+        match multipart_field_name(hdrs) {
+            Some("file") => form.file_spec = val,
+            Some("tenantName") => form.tenant = Some(val),
+            Some("prefix") => form.prefix = Some(val),
+            Some("name") => form.name = Some(val),
+            Some("description") => form.description = Some(val),
+            Some("version") => form.version = Some(val),
+            _ => {}
         }
     }
-    (file_spec, tenant, prefix)
+    form
 }
 
 async fn list_chat_sessions(State(st): State<ApiState>) -> Json<Value> {

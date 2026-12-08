@@ -16,7 +16,7 @@ export function ServersConfig({
   const { t } = useTranslation();
   const servers = parsedConfig?.servers || [{ name: "", description: "", allowedTools: [] }];
 
-  const updateServer = (index: number, field: 'name' | 'description', value: string) => {
+  const updateServer = (index: number, field: 'name' | 'description' | 'version', value: string) => {
     const updatedServers = [...servers];
     const oldName = updatedServers[index].name;
     updatedServers[index] = {
@@ -69,11 +69,16 @@ export function ServersConfig({
             }
           >
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Input
                   label={t('gateway.server_name')}
                   value={server.name || ""}
                   onChange={(e) => updateServer(index, 'name', e.target.value)}
+                />
+                <Input
+                  label={t('gateway.service_version', 'Version')}
+                  value={server.version || ""}
+                  onChange={(e) => updateServer(index, 'version', e.target.value)}
                 />
                 <Input
                   label={t('gateway.description')}

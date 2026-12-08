@@ -1,24 +1,128 @@
-import { Button, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Input } from '@heroui/react';
-import React, { useCallback, useState, useEffect } from 'react';
+import {
+  Button,
+  Chip,
+  Dropdown,
+  DropdownItem,
+  DropdownMenu,
+  DropdownTrigger,
+  Input,
+  Textarea,
+} from '@heroui/react';
+import yaml from 'js-yaml';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { useTranslation } from 'react-i18next';
 
 import LocalIcon from '@/components/LocalIcon';
-import { importOpenAPI, getTenants } from '@/services/api';
-import type { Tenant } from '@/types/gateway';
-import { toast } from "@/utils/toast.ts";
+import { getTenants, importOpenAPI, previewOpenAPI } from '@/services/api';
+import type { OpenAPIPreviewResult, Tenant } from '@/types/gateway';
+import { toast } from '@/utils/toast.ts';
 
 interface OpenAPIImportProps {
   onSuccess?: () => void;
+  onCancel?: () => void;
   selectedTenant?: string;
 }
 
-const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant: inheritedTenant }) => {
+const MAX_SERVICE_NAME_LEN = 50;
+
+function extractScalarString(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return '';
+}
+
+function sanitizeClientServiceName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^0-9A-Za-z\u4e00-\u9fff\p{L}\p{N}_.-]+/gu, '-')
+    .replace(/^[-_.]+|[-_.]+$/g, '');
+  return Array.from(cleaned).slice(0, MAX_SERVICE_NAME_LEN).join('');
+}
+
+async function parseOpenAPILocallyFallback(file: globalThis.File): Promise<OpenAPIPreviewResult> {
+  const raw = (await file.text()).replace(/^\uFEFF/, '').trim();
+  if (!raw) {
+    throw new Error('Empty OpenAPI document');
+  }
+
+  let doc: Record<string, unknown> | null = null;
+  let rawInfo: Record<string, unknown> | null = null;
+  try {
+    doc = JSON.parse(raw) as Record<string, unknown>;
+    rawInfo = (doc?.info as Record<string, unknown>) ?? null;
+  } catch {
+    doc = yaml.load(raw) as Record<string, unknown>;
+    // Use FAILSAFE_SCHEMA to keep YAML scalars like `version: 1.0` verbatim as strings.
+    const rawDoc = yaml.load(raw, { schema: yaml.FAILSAFE_SCHEMA }) as Record<string, unknown>;
+    rawInfo = (rawDoc?.info as Record<string, unknown>) ?? null;
+  }
+
+  if (!doc || typeof doc !== 'object') {
+    throw new Error('Invalid OpenAPI specification');
+  }
+
+  const info = (doc.info && typeof doc.info === 'object' ? doc.info : {}) as Record<string, unknown>;
+  const title = extractScalarString(rawInfo?.title ?? info.title);
+  const name = sanitizeClientServiceName(title);
+  const version = extractScalarString(rawInfo?.version ?? info.version);
+  const servers = Array.isArray(doc.servers) ? (doc.servers as Array<Record<string, unknown>>) : [];
+  const description =
+    extractScalarString(rawInfo?.description ?? info.description) ||
+    extractScalarString(rawInfo?.summary ?? info.summary) ||
+    extractScalarString(servers[0]?.description);
+  const specVersion =
+    extractScalarString(doc.openapi) || extractScalarString(doc.swagger);
+  const baseUrl = extractScalarString(servers[0]?.url);
+
+  let toolsCount = 0;
+  if (doc.paths && typeof doc.paths === 'object') {
+    for (const pathItem of Object.values(doc.paths as Record<string, unknown>)) {
+      if (!pathItem || typeof pathItem !== 'object') continue;
+      for (const method of Object.keys(pathItem as Record<string, unknown>)) {
+        if (['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(method.toUpperCase())) {
+          toolsCount += 1;
+        }
+      }
+    }
+  }
+
+  const asciiSlug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '');
+
+  return {
+    name,
+    title,
+    description,
+    version,
+    specVersion,
+    baseUrl,
+    toolsCount,
+    suggestedPrefix: asciiSlug,
+  };
+}
+
+const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
+  onSuccess,
+  onCancel,
+  selectedTenant: inheritedTenant,
+}) => {
   const { t } = useTranslation();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<string>('');
   const [prefix, setPrefix] = useState('');
   const [loadingTenants, setLoadingTenants] = useState(false);
+
+  const [selectedFile, setSelectedFile] = useState<globalThis.File | null>(null);
+  const [preview, setPreview] = useState<OpenAPIPreviewResult | null>(null);
+  const [serviceName, setServiceName] = useState('');
+  const [serviceVersion, setServiceVersion] = useState('');
+  const [serviceDescription, setServiceDescription] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
+  const [isParsing, setIsParsing] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   useEffect(() => {
     if (tenants.length === 0) {
@@ -26,15 +130,12 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant
       getTenants()
         .then((data) => {
           setTenants(data);
-          // Set default tenant selection
           if (inheritedTenant) {
-            // Use inherited tenant from gateway page
-            const tenant = data.find((t: Tenant) => t.name === inheritedTenant);
+            const tenant = data.find((item: Tenant) => item.name === inheritedTenant);
             if (tenant) {
               setSelectedTenant(tenant.name);
             }
           } else if (data.length > 0) {
-            // Default to first tenant if no inheritance
             setSelectedTenant(data[0].name);
           }
         })
@@ -43,57 +144,157 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant
     }
   }, [tenants.length, inheritedTenant, t]);
 
-  const onDrop = useCallback(async (acceptedFiles: globalThis.File[]) => {
-    if (acceptedFiles.length === 0) {
-      toast.error(t('errors.invalid_openapi_file'), {
+  const validateServiceName = useCallback(
+    (value: string): string => {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        return t('gateway.service_name_required', 'Service name is required');
+      }
+      if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) {
+        return t('gateway.service_name_invalid_chars', 'Service name cannot contain /, \\ or ..');
+      }
+      if (Array.from(trimmed).length > MAX_SERVICE_NAME_LEN) {
+        return t('gateway.service_name_too_long', 'Service name cannot exceed 50 characters');
+      }
+      return '';
+    },
+    [t],
+  );
+
+  const nameError = useMemo(() => {
+    if (!preview && !nameTouched) return '';
+    return validateServiceName(serviceName);
+  }, [preview, nameTouched, serviceName, validateServiceName]);
+
+  const onDrop = useCallback(
+    async (acceptedFiles: globalThis.File[]) => {
+      if (acceptedFiles.length === 0) {
+        toast.error(t('errors.invalid_openapi_file'), { duration: 3000 });
+        return;
+      }
+
+      const file = acceptedFiles[0];
+      if (!/\.(json|ya?ml)$/i.test(file.name)) {
+        toast.error(t('errors.invalid_openapi_file'), { duration: 3000 });
+        return;
+      }
+
+      setIsParsing(true);
+      try {
+        let parsed: OpenAPIPreviewResult;
+        try {
+          parsed = await previewOpenAPI(file);
+        } catch (err) {
+          const status = (err as { response?: { status?: number } })?.response?.status;
+          if (status === 404) {
+            parsed = await parseOpenAPILocallyFallback(file);
+          } else {
+            throw err;
+          }
+        }
+        setSelectedFile(file);
+        setPreview(parsed);
+        setServiceName(parsed.name || parsed.title || '');
+        setServiceVersion(parsed.version || '');
+        setServiceDescription(parsed.description || '');
+        setNameTouched(false);
+      } catch (err) {
+        const backendErr = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+        toast.error(backendErr || t('errors.invalid_openapi_file'), { duration: 4000 });
+      } finally {
+        setIsParsing(false);
+      }
+    },
+    [t],
+  );
+
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    onDrop,
+    accept: {
+      'application/json': ['.json'],
+      'application/yaml': ['.yaml', '.yml'],
+      'application/x-yaml': ['.yaml', '.yml'],
+      'text/yaml': ['.yaml', '.yml'],
+      'text/x-yaml': ['.yaml', '.yml'],
+      'text/plain': ['.yaml', '.yml', '.json'],
+    },
+    multiple: false,
+    disabled: isParsing || isImporting,
+  });
+
+  const handleResetFile = () => {
+    setSelectedFile(null);
+    setPreview(null);
+    setServiceName('');
+    setServiceVersion('');
+    setServiceDescription('');
+    setNameTouched(false);
+  };
+
+  const handleConfirmImport = async () => {
+    setNameTouched(true);
+    const errMsg = validateServiceName(serviceName);
+    if (errMsg) {
+      toast.error(errMsg, { duration: 3000 });
+      return;
+    }
+    if (!selectedFile) {
+      toast.error(t('errors.invalid_openapi_file'), { duration: 3000 });
+      return;
+    }
+
+    const tenantObj = tenants.find((item: Tenant) => item.name === selectedTenant);
+    if (!tenantObj) {
+      toast.error(t('errors.select_tenant_required', 'Please select a tenant'), {
         duration: 3000,
       });
       return;
     }
 
+    setIsImporting(true);
     try {
-      // Find the selected tenant object
-      const tenantObj = tenants.find((t: Tenant) => t.name === selectedTenant);
-      if (!tenantObj) {
-        toast.error(t('errors.select_tenant_required', 'Please select a tenant'), {
-          duration: 3000,
-        });
-        return;
-      }
-
-      const tenantName = tenantObj.name;
-      await importOpenAPI(acceptedFiles[0], tenantName, prefix);
-      toast.success(t('errors.import_openapi_success'), {
-        duration: 3000,
+      await importOpenAPI(selectedFile, tenantObj.name, prefix.trim(), {
+        name: serviceName.trim(),
+        description: serviceDescription.trim(),
+        version: serviceVersion.trim(),
       });
+      toast.success(t('errors.import_openapi_success'), { duration: 3000 });
+      handleResetFile();
       onSuccess?.();
-    } catch {
-      toast.error(t('errors.import_openapi_failed'), {
-        duration: 3000,
-      })
+    } catch (err) {
+      const backendErr = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      toast.error(backendErr || t('errors.import_openapi_failed'), { duration: 4000 });
+    } finally {
+      setIsImporting(false);
     }
-  }, [onSuccess, selectedTenant, prefix, tenants, t]);
+  };
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: {
-      'application/json': ['.json'],
-      'application/yaml': ['.yaml', '.yml'],
-      'text/yaml': ['.yaml', '.yml']
-    },
-    multiple: false
-  });
+  const selectedTenantPrefix = useMemo(() => {
+    const found = tenants.find((item) => item.name === selectedTenant)?.prefix;
+    return found ? `${found.replace(/\/+$/, '')}/` : '/';
+  }, [tenants, selectedTenant]);
+
+  const canSubmit =
+    Boolean(selectedFile) &&
+    Boolean(preview) &&
+    Boolean(selectedTenant) &&
+    !isParsing &&
+    !isImporting &&
+    validateServiceName(serviceName) === '';
 
   return (
     <div className="w-full space-y-6">
-      {/* Configuration Section */}
+      {/* Hidden dropzone input stays mounted so "Change File" works cleanly */}
+      <input {...getInputProps()} style={{ display: 'none' }} />
+
+      {/* Tenant & Prefix Configuration */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <LocalIcon icon="lucide:building" className="text-lg text-primary" />
             <label className="text-sm font-medium">{t('gateway.tenant', 'Tenant')}</label>
           </div>
-          <Dropdown isDisabled={loadingTenants || tenants.length === 0} className="w-full">
+          <Dropdown isDisabled={loadingTenants || tenants.length === 0 || isImporting} className="w-full">
             <DropdownTrigger>
               <Button variant="bordered" className="w-full justify-start" size="lg">
                 {loadingTenants ? (
@@ -104,7 +305,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant
                 ) : selectedTenant ? (
                   <div className="flex items-center gap-2">
                     <LocalIcon icon="lucide:check-circle" className="text-success" />
-                    {tenants.find(t => t.name === selectedTenant)?.name}
+                    {tenants.find((item) => item.name === selectedTenant)?.name}
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -114,8 +315,13 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant
                 )}
               </Button>
             </DropdownTrigger>
-            <DropdownMenu aria-label="Tenant List" selectionMode="single" selectedKeys={selectedTenant ? [selectedTenant] : []} onAction={key => setSelectedTenant(key as string)}>
-              {tenants.map(tenant => (
+            <DropdownMenu
+              aria-label="Tenant List"
+              selectionMode="single"
+              selectedKeys={selectedTenant ? [selectedTenant] : []}
+              onAction={(key) => setSelectedTenant(key as string)}
+            >
+              {tenants.map((tenant) => (
                 <DropdownItem key={tenant.name}>
                   <div className="flex items-center gap-2">
                     <LocalIcon icon="lucide:building" className="text-primary" />
@@ -135,96 +341,219 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({ onSuccess, selectedTenant
           </div>
           <Input
             value={prefix}
-            onChange={e => setPrefix(e.target.value)}
-            placeholder={t('gateway.prefix_placeholder', 'Enter prefix (optional)')}
+            onChange={(e) => setPrefix(e.target.value)}
+            isDisabled={isImporting}
+            placeholder={
+              preview?.suggestedPrefix || t('gateway.prefix_placeholder', 'Enter prefix (optional)')
+            }
             size="lg"
             startContent={
               <div className="pointer-events-none flex items-center">
-                <span className="text-default-400 text-small">
-                  {selectedTenant ? `${tenants.find(t => t.name === selectedTenant)?.prefix}/` : '/'}
-                </span>
+                <span className="text-default-400 text-small">{selectedTenantPrefix}</span>
               </div>
             }
           />
         </div>
       </div>
 
-      {/* File Upload Section */}
-      <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <LocalIcon icon="lucide:upload-cloud" className="text-xl text-primary" />
-          <h3 className="text-lg font-semibold">{t('gateway.upload_openapi_file', 'Upload OpenAPI File')}</h3>
-        </div>
-
-        <div
-          {...getRootProps()}
-          className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
-            isDragActive
-              ? 'bg-primary/10 border-primary scale-[1.02] shadow-lg'
-              : 'bg-content1 border-divider hover:border-primary/50 hover:bg-content2/50'
-          }`}
-        >
-          <input {...getInputProps()} style={{ display: 'none' }} />
-
-          <div className={`p-4 rounded-full mb-4 transition-colors ${
-            isDragActive ? 'bg-primary/20' : 'bg-primary/10'
-          }`}>
-            <LocalIcon
-              icon={isDragActive ? "lucide:download" : "lucide:upload-cloud"}
-              className={`text-3xl transition-colors ${
-                isDragActive ? 'text-primary' : 'text-primary/70'
-              }`}
-            />
+      {/* File Upload OR Parsed Preview & Edit Section */}
+      {!preview ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <LocalIcon icon="lucide:upload-cloud" className="text-xl text-primary" />
+            <h3 className="text-lg font-semibold">
+              {t('gateway.upload_openapi_file', 'Upload OpenAPI File')}
+            </h3>
           </div>
 
-          {isDragActive ? (
-            <div className="text-center">
-              <p className="text-lg font-medium text-primary mb-2">
-                {t('gateway.drop_file_here', 'Drop the file here')}
-              </p>
-              <p className="text-sm text-default-500">
-                {t('gateway.release_to_upload', 'Release to upload')}
-              </p>
+          <div
+            {...getRootProps()}
+            className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
+              isDragActive
+                ? 'bg-primary/10 border-primary scale-[1.02] shadow-lg'
+                : 'bg-content1 border-divider hover:border-primary/50 hover:bg-content2/50'
+            }`}
+          >
+            <div
+              className={`p-4 rounded-full mb-4 transition-colors ${
+                isDragActive ? 'bg-primary/20' : 'bg-primary/10'
+              }`}
+            >
+              {isParsing ? (
+                <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <LocalIcon
+                  icon={isDragActive ? 'lucide:download' : 'lucide:upload-cloud'}
+                  className={`text-3xl transition-colors ${
+                    isDragActive ? 'text-primary' : 'text-primary/70'
+                  }`}
+                />
+              )}
             </div>
-          ) : (
-            <div className="text-center">
-              <p className="text-lg font-medium mb-2">
-                {t('gateway.drag_drop_openapi', 'Drag and drop your OpenAPI specification')}
+
+            {isParsing ? (
+              <p className="text-base font-medium text-primary">
+                {t('gateway.parsing_openapi', 'Parsing OpenAPI file...')}
               </p>
-              <p className="text-sm text-default-500 mb-4">
-                {t('gateway.or_click_to_browse', 'or click to browse files')}
-              </p>
+            ) : isDragActive ? (
+              <div className="text-center">
+                <p className="text-lg font-medium text-primary mb-2">
+                  {t('gateway.drop_file_here', 'Drop the file here')}
+                </p>
+                <p className="text-sm text-default-500">
+                  {t('gateway.release_to_upload', 'Release to upload')}
+                </p>
+              </div>
+            ) : (
+              <div className="text-center">
+                <p className="text-lg font-medium mb-2">
+                  {t('gateway.drag_drop_openapi', 'Drag and drop your OpenAPI specification')}
+                </p>
+                <p className="text-sm text-default-500 mb-4">
+                  {t('gateway.or_click_to_browse', 'or click to browse files')}
+                </p>
+                <Button
+                  color="primary"
+                  variant="flat"
+                  size="lg"
+                  className="font-medium"
+                  onPress={() => open()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <LocalIcon icon="lucide:folder-open" className="mr-2" />
+                  {t('gateway.select_file', 'Select File')}
+                </Button>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap gap-2 justify-center">
+              <div className="flex items-center gap-1 px-3 py-1 bg-success/10 text-success rounded-full text-xs">
+                <LocalIcon icon="lucide:file-text" className="text-sm" />
+                JSON
+              </div>
+              <div className="flex items-center gap-1 px-3 py-1 bg-warning/10 text-warning rounded-full text-xs">
+                <LocalIcon icon="lucide:file-code" className="text-sm" />
+                YAML
+              </div>
+              <div className="flex items-center gap-1 px-3 py-1 bg-secondary/10 text-secondary rounded-full text-xs">
+                <LocalIcon icon="lucide:file-code" className="text-sm" />
+                YML
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4 rounded-xl border border-divider bg-content1 p-5">
+          {/* File summary header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-divider">
+            <div className="flex items-center gap-2 min-w-0">
+              <LocalIcon icon="lucide:check-circle" className="text-xl text-success shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold truncate">
+                  {t('gateway.openapi_preview_title', 'Parsed Service Info')}
+                </h3>
+                <p className="text-xs text-default-500 truncate">{selectedFile?.name}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {preview.specVersion && (
+                <Chip size="sm" variant="flat" color="primary">
+                  {t('gateway.openapi_spec_version', 'Spec Version')}: {preview.specVersion}
+                </Chip>
+              )}
+              <Chip size="sm" variant="flat" color="success">
+                {t('gateway.detected_tools', 'Tools')}: {preview.toolsCount}
+              </Chip>
               <Button
-                color="primary"
+                size="sm"
                 variant="flat"
-                size="lg"
-                className="font-medium"
-                onClick={e => {
-                  e.stopPropagation();
-                  document.querySelector<HTMLInputElement>('input[type="file"]')?.click();
-                }}
+                isDisabled={isParsing || isImporting}
+                startContent={<LocalIcon icon="lucide:folder-open" className="text-sm" />}
+                onPress={() => open()}
               >
-                <LocalIcon icon="lucide:folder-open" className="mr-2" />
-                {t('gateway.select_file', 'Select File')}
+                {t('gateway.reselect_file', 'Change File')}
               </Button>
             </div>
-          )}
+          </div>
 
-          <div className="mt-6 flex flex-wrap gap-2 justify-center">
-            <div className="flex items-center gap-1 px-3 py-1 bg-success/10 text-success rounded-full text-xs">
-              <LocalIcon icon="lucide:file-text" className="text-sm" />
-              JSON
+          {/* Editable service name (required) + version */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <Input
+                isRequired
+                label={t('gateway.service_name', 'Service Name')}
+                labelPlacement="outside"
+                placeholder={t('gateway.service_name_placeholder', 'Enter service name (required)')}
+                value={serviceName}
+                onValueChange={(val) => {
+                  setServiceName(val);
+                  if (!nameTouched) setNameTouched(true);
+                }}
+                onBlur={() => setNameTouched(true)}
+                isInvalid={nameError !== ''}
+                errorMessage={nameError}
+                isDisabled={isImporting}
+                variant="bordered"
+              />
             </div>
-            <div className="flex items-center gap-1 px-3 py-1 bg-warning/10 text-warning rounded-full text-xs">
-              <LocalIcon icon="lucide:file-code" className="text-sm" />
-              YAML
-            </div>
-            <div className="flex items-center gap-1 px-3 py-1 bg-secondary/10 text-secondary rounded-full text-xs">
-              <LocalIcon icon="lucide:file-code" className="text-sm" />
-              YML
+
+            <div>
+              <Input
+                label={t('gateway.service_version', 'Version')}
+                labelPlacement="outside"
+                placeholder={t('gateway.service_version_placeholder', 'Not specified in spec')}
+                value={serviceVersion}
+                onValueChange={setServiceVersion}
+                isDisabled={isImporting}
+                variant="bordered"
+              />
             </div>
           </div>
+
+          {/* Editable description */}
+          <Textarea
+            label={t('gateway.service_description', 'Description')}
+            labelPlacement="outside"
+            placeholder={t('gateway.service_description_placeholder', 'Not specified in spec')}
+            value={serviceDescription}
+            onValueChange={setServiceDescription}
+            minRows={2}
+            maxRows={4}
+            isDisabled={isImporting}
+            variant="bordered"
+          />
+
+          {/* Upstream base URL summary */}
+          {preview.baseUrl && (
+            <div className="flex items-center gap-2 text-xs text-default-500 bg-content2/60 px-3 py-2 rounded-lg">
+              <LocalIcon icon="lucide:globe" className="text-sm shrink-0 text-primary" />
+              <span className="font-medium shrink-0">
+                {t('gateway.base_url', 'Upstream URL')}:
+              </span>
+              <code className="truncate">{preview.baseUrl}</code>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* Footer Actions */}
+      <div className="flex justify-end gap-2 pt-2 border-t border-divider">
+        {onCancel && (
+          <Button color="danger" variant="light" isDisabled={isImporting} onPress={onCancel}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        <Button
+          color="primary"
+          isDisabled={!canSubmit}
+          isLoading={isImporting}
+          startContent={!isImporting ? <LocalIcon icon="lucide:check" /> : undefined}
+          onPress={handleConfirmImport}
+        >
+          {isImporting
+            ? t('gateway.importing', 'Importing...')
+            : t('gateway.confirm_import', 'Confirm Import')}
+        </Button>
       </div>
     </div>
   );

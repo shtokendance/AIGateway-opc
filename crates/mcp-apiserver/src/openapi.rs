@@ -1,7 +1,64 @@
 use std::collections::{BTreeMap, HashSet};
 
 use mcp_config::mcp::{ArgConfig, CORSConfig, ItemsConfig, MCPConfig, RouterConfig, ServerConfig, ToolConfig};
-use serde_json::{Map, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Number, Value};
+
+/// Parsed OpenAPI / Swagger metadata returned for UI preview before final import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenApiMetadata {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub version: String,
+    pub spec_version: String,
+    pub base_url: String,
+    pub tools_count: usize,
+    pub suggested_prefix: String,
+}
+
+/// Optional user overrides when converting an OpenAPI spec into an `MCPConfig`.
+#[derive(Debug, Clone, Default)]
+pub struct OpenApiImportOptions<'a> {
+    pub name: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub version: Option<&'a str>,
+    pub tenant: &'a str,
+    pub tenant_prefix: &'a str,
+    pub prefix: &'a str,
+}
+
+/// Parses an OpenAPI 3.x / Swagger 2.0 JSON or YAML document and extracts service metadata
+/// (name, title, description, version, base URL, tool count) without mutating any store.
+pub fn extract_openapi_metadata(raw: &str) -> Result<OpenApiMetadata, String> {
+    let doc = parse_openapi_doc(raw)?;
+    let title = scalar_to_string(&doc["info"]["title"]).unwrap_or_default();
+    let name = sanitize_service_name(&title);
+    let description = extract_description(&doc);
+    let version = extract_version(&doc);
+    let spec_version = scalar_to_string(&doc["openapi"])
+        .or_else(|| scalar_to_string(&doc["swagger"]))
+        .unwrap_or_default();
+    let base_url = extract_base_url(&doc);
+    let tools_count = count_operations(&doc);
+    let suggested_prefix = if name.is_empty() {
+        String::new()
+    } else {
+        url_safe_slug(&name)
+    };
+
+    Ok(OpenApiMetadata {
+        name,
+        title,
+        description,
+        version,
+        spec_version,
+        base_url,
+        tools_count,
+        suggested_prefix,
+    })
+}
 
 /// Converts an OpenAPI 3.x / Swagger 2.0 JSON or YAML specification into an `unla`-compatible `MCPConfig`.
 pub fn import_openapi_spec(raw: &str, name: &str, tenant: &str, prefix: &str) -> Result<MCPConfig, String> {
@@ -17,23 +74,62 @@ pub fn import_openapi_spec_with_tenant_prefix(
     tenant_prefix: &str,
     prefix: &str,
 ) -> Result<MCPConfig, String> {
-    let doc: Value = serde_json::from_str(raw)
-        .or_else(|_| serde_yaml::from_str(raw))
-        .map_err(|e| format!("invalid openapi spec: {e}"))?;
+    let explicit_name = (!name.trim().is_empty()).then_some(name);
+    import_openapi_spec_with_options(
+        raw,
+        &OpenApiImportOptions {
+            name: explicit_name,
+            description: None,
+            version: None,
+            tenant,
+            tenant_prefix,
+            prefix,
+        },
+    )
+}
 
-    let resolved_name = if name.trim().is_empty() {
-        doc["info"]["title"]
-            .as_str()
-            .map(sanitize_name)
-            .map(|s| s.trim_matches('_').to_string())
+/// Converts an OpenAPI 3.x / Swagger 2.0 spec with optional user-edited overrides for
+/// `name`, `description`, and `version`.
+pub fn import_openapi_spec_with_options(
+    raw: &str,
+    opts: &OpenApiImportOptions<'_>,
+) -> Result<MCPConfig, String> {
+    let doc = parse_openapi_doc(raw)?;
+
+    let resolved_name = match opts.name {
+        Some(explicit) => {
+            let trimmed = explicit.trim();
+            if trimmed.is_empty() {
+                return Err("service name is required".to_string());
+            }
+            if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") {
+                return Err("service name cannot contain path separators".to_string());
+            }
+            if trimmed.chars().count() > 50 {
+                return Err(format!(
+                    "service name '{trimmed}' exceeds maximum length of 50 characters"
+                ));
+            }
+            trimmed.to_string()
+        }
+        None => scalar_to_string(&doc["info"]["title"])
+            .map(|t| sanitize_service_name(&t))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "imported-api".to_string())
-    } else {
-        name.to_string()
+            .unwrap_or_else(|| "imported-api".to_string()),
+    };
+
+    let resolved_description = match opts.description {
+        Some(explicit) => explicit.trim().to_string(),
+        None => extract_description(&doc),
+    };
+
+    let resolved_version = match opts.version {
+        Some(explicit) => explicit.trim().to_string(),
+        None => extract_version(&doc),
     };
 
     let base_prefix = {
-        let tp = tenant_prefix.trim().trim_end_matches('/');
+        let tp = opts.tenant_prefix.trim().trim_end_matches('/');
         if tp.is_empty() {
             String::new()
         } else if tp.starts_with('/') {
@@ -44,9 +140,10 @@ pub fn import_openapi_spec_with_tenant_prefix(
     };
 
     let resolved_prefix = {
-        let p = prefix.trim().trim_end_matches('/');
+        let p = opts.prefix.trim().trim_end_matches('/');
         if p.is_empty() {
-            format!("{base_prefix}/{resolved_name}")
+            let slug = url_safe_slug(&resolved_name);
+            format!("{base_prefix}/{slug}")
         } else if !base_prefix.is_empty()
             && (p == base_prefix || p.starts_with(&format!("{base_prefix}/")))
         {
@@ -57,26 +154,7 @@ pub fn import_openapi_spec_with_tenant_prefix(
         }
     };
 
-    let base_url = doc["servers"]
-        .as_array()
-        .and_then(|arr| arr.first())
-        .and_then(|s| s["url"].as_str())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| {
-            if let Some(host) = doc["host"].as_str().filter(|s| !s.trim().is_empty()) {
-                let scheme = doc["schemes"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(Value::as_str)
-                    .unwrap_or("https");
-                let base_path = doc["basePath"].as_str().unwrap_or("");
-                format!("{scheme}://{host}{base_path}")
-            } else {
-                "http://localhost:8080".to_string()
-            }
-        })
-        .trim_end_matches('/')
-        .to_string();
+    let base_url = extract_base_url(&doc);
 
     let mut server_cfg = BTreeMap::new();
     server_cfg.insert("url".to_string(), base_url);
@@ -289,7 +367,7 @@ pub fn import_openapi_spec_with_tenant_prefix(
 
     Ok(MCPConfig {
         name: resolved_name.clone(),
-        tenant: tenant.to_string(),
+        tenant: opts.tenant.to_string(),
         created_at: None,
         updated_at: None,
         deleted_at: None,
@@ -302,10 +380,8 @@ pub fn import_openapi_spec_with_tenant_prefix(
         }],
         servers: vec![ServerConfig {
             name: resolved_name,
-            description: doc["info"]["description"]
-                .as_str()
-                .unwrap_or("")
-                .to_string(),
+            description: resolved_description,
+            version: resolved_version,
             allowed_tools: allowed,
             config: server_cfg,
         }],
@@ -313,6 +389,217 @@ pub fn import_openapi_spec_with_tenant_prefix(
         prompts: Vec::new(),
         mcp_servers: Vec::new(),
     })
+}
+
+/// Parses JSON or YAML OpenAPI specification into `serde_json::Value`, supporting
+/// UTF-8 BOM, YAML integer/boolean mapping keys (such as `responses: { 200: ... }`),
+/// and YAML merge keys (`<<`).
+fn parse_openapi_doc(raw: &str) -> Result<Value, String> {
+    let clean = raw.trim_start_matches('\u{feff}').trim();
+    if clean.is_empty() {
+        return Err("invalid openapi spec: empty document".to_string());
+    }
+    let doc = match serde_json::from_str::<Value>(clean) {
+        Ok(v) => v,
+        Err(_) => {
+            let yaml_val = serde_yaml::from_str::<serde_yaml::Value>(clean)
+                .map_err(|e| format!("invalid openapi spec: {e}"))?;
+            yaml_to_json_value(&yaml_val)
+        }
+    };
+    let Some(obj) = doc.as_object() else {
+        return Err("invalid openapi spec: root must be an object".to_string());
+    };
+    if !obj.contains_key("openapi")
+        && !obj.contains_key("swagger")
+        && !obj.contains_key("paths")
+        && !obj.contains_key("info")
+    {
+        return Err(
+            "invalid openapi spec: missing openapi/swagger/info/paths section".to_string(),
+        );
+    }
+    Ok(doc)
+}
+
+fn yaml_key_to_string(key: &serde_yaml::Value) -> String {
+    match key {
+        serde_yaml::Value::String(s) => s.clone(),
+        serde_yaml::Value::Number(n) => n.to_string(),
+        serde_yaml::Value::Bool(b) => b.to_string(),
+        serde_yaml::Value::Null => "null".to_string(),
+        serde_yaml::Value::Tagged(t) => yaml_key_to_string(&t.value),
+        other => format!("{other:?}"),
+    }
+}
+
+fn yaml_to_json_value(v: &serde_yaml::Value) -> Value {
+    match v {
+        serde_yaml::Value::Null => Value::Null,
+        serde_yaml::Value::Bool(b) => Value::Bool(*b),
+        serde_yaml::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Value::Number(Number::from(i))
+            } else if let Some(u) = n.as_u64() {
+                Value::Number(Number::from(u))
+            } else if let Some(f) = n.as_f64().and_then(Number::from_f64) {
+                Value::Number(f)
+            } else {
+                Value::String(n.to_string())
+            }
+        }
+        serde_yaml::Value::String(s) => Value::String(s.clone()),
+        serde_yaml::Value::Sequence(seq) => Value::Array(seq.iter().map(yaml_to_json_value).collect()),
+        serde_yaml::Value::Mapping(map) => {
+            let mut out = Map::new();
+            // Apply YAML merge keys (`<<`) first so explicit keys take precedence.
+            for (k, val) in map {
+                if matches!(k, serde_yaml::Value::String(s) if s == "<<") {
+                    match val {
+                        serde_yaml::Value::Mapping(_) => {
+                            if let Value::Object(merged) = yaml_to_json_value(val) {
+                                for (mk, mv) in merged {
+                                    out.entry(mk).or_insert(mv);
+                                }
+                            }
+                        }
+                        serde_yaml::Value::Sequence(items) => {
+                            for item in items {
+                                if let Value::Object(merged) = yaml_to_json_value(item) {
+                                    for (mk, mv) in merged {
+                                        out.entry(mk).or_insert(mv);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            for (k, val) in map {
+                if matches!(k, serde_yaml::Value::String(s) if s == "<<") {
+                    continue;
+                }
+                out.insert(yaml_key_to_string(k), yaml_to_json_value(val));
+            }
+            Value::Object(out)
+        }
+        serde_yaml::Value::Tagged(t) => yaml_to_json_value(&t.value),
+    }
+}
+
+/// Converts a JSON scalar (String, Number, Bool) into a trimmed non-empty String.
+/// Handles YAML scalars like `version: 1.0` or `version: 2` which deserialize as numbers.
+fn scalar_to_string(val: &Value) -> Option<String> {
+    match val {
+        Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_string())
+        }
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+fn extract_description(doc: &Value) -> String {
+    scalar_to_string(&doc["info"]["description"])
+        .or_else(|| scalar_to_string(&doc["info"]["summary"]))
+        .or_else(|| {
+            doc["servers"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|s| scalar_to_string(&s["description"]))
+        })
+        .unwrap_or_default()
+}
+
+fn extract_version(doc: &Value) -> String {
+    scalar_to_string(&doc["info"]["version"]).unwrap_or_default()
+}
+
+fn extract_base_url(doc: &Value) -> String {
+    doc["servers"]
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|s| scalar_to_string(&s["url"]))
+        .unwrap_or_else(|| {
+            if let Some(host) = scalar_to_string(&doc["host"]) {
+                let scheme = doc["schemes"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(scalar_to_string)
+                    .unwrap_or_else(|| "https".to_string());
+                let base_path = scalar_to_string(&doc["basePath"]).unwrap_or_default();
+                format!("{scheme}://{host}{base_path}")
+            } else {
+                "http://localhost:8080".to_string()
+            }
+        })
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn count_operations(doc: &Value) -> usize {
+    let mut count = 0;
+    if let Some(paths) = doc["paths"].as_object() {
+        for path_item in paths.values() {
+            let Some(ops) = path_item.as_object() else { continue };
+            for method in ops.keys() {
+                if matches!(
+                    method.to_ascii_uppercase().as_str(),
+                    "GET" | "POST" | "PUT" | "DELETE" | "PATCH"
+                ) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Sanitizes an OpenAPI `info.title` into a readable service name (preserving Unicode/Chinese,
+/// ASCII letters/digits, `-`, `_`, `.`) while stripping path separators and unsafe characters,
+/// clamped to the 50-character `MCPConfig.name` limit.
+fn sanitize_service_name(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.trim().chars() {
+        if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('-') && !out.ends_with('_') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches(|c| matches!(c, '-' | '_' | '.'));
+    trimmed.chars().take(50).collect()
+}
+
+/// Generates a URL-safe ASCII route prefix segment from a service name.
+/// For non-ASCII names (e.g. pure Chinese titles), derives a stable short ASCII slug `api-<6hex>`.
+pub fn url_safe_slug(name: &str) -> String {
+    let mut slug = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else if matches!(ch, '-' | '_') {
+            if !slug.is_empty() && !slug.ends_with('-') && !slug.ends_with('_') {
+                slug.push(ch);
+            }
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let clean = slug.trim_matches(|c| c == '-' || c == '_');
+    if !clean.is_empty() {
+        return clean.chars().take(48).collect();
+    }
+    // Stable FNV-1a 24-bit hash for non-ASCII titles so HTTP URL paths stay ASCII-safe.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in name.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("api-{:06x}", h & 0xff_ffff)
 }
 
 /// Extract OpenAPI 3.0 string `"type"` or OpenAPI 3.1 array `["string", "null"]`.

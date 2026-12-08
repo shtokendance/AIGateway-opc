@@ -58,8 +58,20 @@ export interface ToolConfig {
 export interface ServerConfig {
   name: string;
   description: string;
+  version?: string;
   allowedTools?: string[];
   config?: Record<string, string>;
+}
+
+export interface OpenAPIPreviewResult {
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  specVersion: string;
+  baseUrl: string;
+  toolsCount: number;
+  suggestedPrefix: string;
 }
 
 export interface RouterConfig {

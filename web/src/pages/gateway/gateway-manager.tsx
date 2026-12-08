@@ -691,7 +691,14 @@ export function GatewayManager() {
                         return (
                           <div key={`${server.tenant}-${server.name}-config-${sc.name}`} className="space-y-3">
                             <div>
-                              <h4 className="text-sm font-semibold truncate">{sc.name}</h4>
+                              <div className="flex items-center gap-2">
+                                <h4 className="text-sm font-semibold truncate">{sc.name}</h4>
+                                {sc.version && (
+                                  <Chip size="sm" variant="flat" color="secondary" className="h-5 text-xs shrink-0">
+                                    {sc.version}
+                                  </Chip>
+                                )}
+                              </div>
                               <p className="text-sm text-default-500 line-clamp-2">{sc.description}</p>
                             </div>
 
@@ -1082,7 +1089,16 @@ export function GatewayManager() {
             <TableBody>
               {(mcpservers || []).map((server) => (
                 <TableRow key={`${server.tenant}-${server.name}`}>
-                  <TableCell className="font-medium truncate max-w-[15%]">{server.name}</TableCell>
+                  <TableCell className="font-medium truncate max-w-[15%]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate">{server.name}</span>
+                      {server.servers?.[0]?.version && (
+                        <Chip size="sm" variant="flat" color="secondary" className="h-5 text-xs shrink-0">
+                          {server.servers[0].version}
+                        </Chip>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell className="max-w-[25%]">
                     {server.servers && server.servers.length > 0 ? (
                       <div className="line-clamp-2 overflow-hidden overflow-ellipsis">
@@ -1255,13 +1271,12 @@ export function GatewayManager() {
             </p>
           </ModalHeader>
           <ModalBody className="py-6">
-            <OpenAPIImport onSuccess={handleImportSuccess} selectedTenant={selectedTenant} />
+            <OpenAPIImport
+              onSuccess={handleImportSuccess}
+              onCancel={() => onImportOpenChange()}
+              selectedTenant={selectedTenant}
+            />
           </ModalBody>
-          <ModalFooter>
-            <Button color="danger" variant="light" onPress={() => onImportOpenChange()}>
-              {t('common.cancel')}
-            </Button>
-          </ModalFooter>
         </ModalContent>
       </Modal>
 

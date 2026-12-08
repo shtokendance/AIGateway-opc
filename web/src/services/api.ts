@@ -168,12 +168,60 @@ export const deleteChatSession = async (sessionId: string) => {
   }
 };
 
-export const importOpenAPI = async (file: File, tenantName?: string, prefix?: string) => {
+export interface OpenAPIPreviewData {
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  specVersion: string;
+  baseUrl: string;
+  toolsCount: number;
+  suggestedPrefix: string;
+}
+
+export interface OpenAPIImportMetadata {
+  name?: string;
+  description?: string;
+  version?: string;
+}
+
+export const previewOpenAPI = async (file: File): Promise<OpenAPIPreviewData> => {
+  try {
+    const formData = new globalThis.FormData();
+    formData.append('file', file);
+
+    const response = await api.post('/openapi/preview', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data.data || response.data;
+  } catch (error) {
+    handleApiError(error, 'errors.invalid_openapi_file');
+    throw error;
+  }
+};
+
+export const importOpenAPI = async (
+  file: File,
+  tenantName?: string,
+  prefix?: string,
+  metadata?: OpenAPIImportMetadata,
+) => {
   try {
     const formData = new globalThis.FormData();
     formData.append('file', file);
     formData.append('tenantName', tenantName ?? '');
     formData.append('prefix', prefix ?? '');
+    if (metadata?.name !== undefined) {
+      formData.append('name', metadata.name);
+    }
+    if (metadata?.description !== undefined) {
+      formData.append('description', metadata.description);
+    }
+    if (metadata?.version !== undefined) {
+      formData.append('version', metadata.version);
+    }
 
     const response = await api.post('/openapi/import', formData, {
       headers: {

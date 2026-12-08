@@ -927,3 +927,111 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
     let err_body: Value = create_res.json().await.unwrap();
     assert!(err_body["error"].as_str().unwrap().contains("redis cluster down"));
 }
+
+#[tokio::test]
+async fn openapi_yaml_preview_metadata_and_editable_name_validation() {
+    let (base, _hot) = spawn_apiserver().await;
+    let client = reqwest::Client::new();
+    let login: Value = client
+        .post(format!("{base}/api/auth/login"))
+        .json(&json!({"username":"admin","password":"secret-pass"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token = login["token"].as_str().unwrap();
+
+    // YAML with UTF-8 BOM, Chinese title/description, unquoted numeric version (1.0),
+    // and unquoted numeric response code (`200:`).
+    let yaml_spec = "\u{feff}openapi: 3.0.3\ninfo:\n  title: 订单查询服务\n  description: 用于查询用户订单和物流详情\n  version: 1.0\nservers:\n  - url: https://orders.internal.example/api\npaths:\n  /orders/{orderId}:\n    get:\n      operationId: get_order\n      summary: 获取订单\n      parameters:\n        - name: orderId\n          in: path\n          required: true\n          schema:\n            type: string\n      responses:\n        200:\n          description: OK\n";
+
+    // 1. Preview via multipart upload (including tricky filename="name.yaml")
+    let preview_form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::text(yaml_spec.to_string())
+            .file_name("name.yaml")
+            .mime_str("application/x-yaml")
+            .unwrap(),
+    );
+    let prev_resp = client
+        .post(format!("{base}/api/openapi/preview"))
+        .bearer_auth(token)
+        .multipart(preview_form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(prev_resp.status(), 200);
+    let prev_json: Value = prev_resp.json().await.unwrap();
+    assert_eq!(prev_json["data"]["name"], "订单查询服务");
+    assert_eq!(prev_json["data"]["title"], "订单查询服务");
+    assert_eq!(prev_json["data"]["description"], "用于查询用户订单和物流详情");
+    assert_eq!(prev_json["data"]["version"], "1.0");
+    assert_eq!(prev_json["data"]["specVersion"], "3.0.3");
+    assert_eq!(prev_json["data"]["baseUrl"], "https://orders.internal.example/api");
+    assert_eq!(prev_json["data"]["toolsCount"], 1);
+    let suggested = prev_json["data"]["suggestedPrefix"].as_str().unwrap();
+    assert!(suggested.starts_with("api-") && suggested.is_ascii());
+
+    // 2. Preview YAML without info.title -> name must be empty so UI forces editing
+    let untitled_yaml = "openapi: 3.0.0\ninfo:\n  version: 2.3.1\n  summary: OpenAPI 3.1 summary fallback\npaths:\n  /ping:\n    get:\n      responses:\n        200:\n          description: pong\n";
+    let prev_untitled: Value = client
+        .post(format!("{base}/api/openapi/preview"))
+        .bearer_auth(token)
+        .header("content-type", "application/yaml")
+        .body(untitled_yaml)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prev_untitled["data"]["name"], "");
+    assert_eq!(prev_untitled["data"]["version"], "2.3.1");
+    assert_eq!(prev_untitled["data"]["description"], "OpenAPI 3.1 summary fallback");
+
+    // 3. Import with explicit empty name in multipart form -> 400 Bad Request
+    let empty_name_form = reqwest::multipart::Form::new()
+        .part(
+            "file",
+            reqwest::multipart::Part::text(yaml_spec.to_string()).file_name("spec.yaml"),
+        )
+        .text("tenantName", "default")
+        .text("name", "   ");
+    let empty_resp = client
+        .post(format!("{base}/api/openapi/import"))
+        .bearer_auth(token)
+        .multipart(empty_name_form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty_resp.status(), 400);
+
+    // 4. Import with user-edited name, description, version via multipart upload
+    let ok_form = reqwest::multipart::Form::new()
+        .part(
+            "file",
+            reqwest::multipart::Part::text(yaml_spec.to_string()).file_name("name.yaml"),
+        )
+        .text("tenantName", "default")
+        .text("prefix", "orders-v2")
+        .text("name", "订单中心-V2")
+        .text("description", "编辑后的订单服务描述")
+        .text("version", "2.0.1");
+    let ok_resp = client
+        .post(format!("{base}/api/openapi/import"))
+        .bearer_auth(token)
+        .multipart(ok_form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), 201);
+    let imported: Value = ok_resp.json().await.unwrap();
+    assert_eq!(imported["data"]["name"], "订单中心-V2");
+    assert_eq!(imported["data"]["servers"][0]["name"], "订单中心-V2");
+    assert_eq!(imported["data"]["servers"][0]["description"], "编辑后的订单服务描述");
+    assert_eq!(imported["data"]["servers"][0]["version"], "2.0.1");
+    assert_eq!(imported["data"]["routers"][0]["prefix"], "/gateway/orders-v2");
+    assert_eq!(imported["data"]["tools"][0]["name"], "get_order");
+}

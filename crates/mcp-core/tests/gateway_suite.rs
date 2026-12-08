@@ -1081,6 +1081,7 @@ for line in sys.stdin:
         servers: vec![ServerConfig {
             name: "rest-a".into(),
             description: String::new(),
+            version: String::new(),
             allowed_tools: vec!["echo_hdrs".into()],
             config: BTreeMap::new(),
         }],
@@ -1125,6 +1126,7 @@ for line in sys.stdin:
         servers: vec![ServerConfig {
             name: "rest-b".into(),
             description: String::new(),
+            version: String::new(),
             allowed_tools: vec!["ping_b".into()],
             config: BTreeMap::new(),
         }],
@@ -1150,6 +1152,7 @@ for line in sys.stdin:
         servers: vec![ServerConfig {
             name: "rest-c".into(),
             description: String::new(),
+            version: String::new(),
             allowed_tools: vec!["ping_c".into()],
             config: BTreeMap::new(),
         }],
