@@ -1,6 +1,8 @@
-import { Input, Select, SelectItem, Button, Switch, Chip, Accordion, AccordionItem } from "@heroui/react";
+import { Input, Select, SelectItem, Button, Switch, Checkbox, Chip, Accordion, AccordionItem } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from 'react-i18next';
+
+import { BENLAI_CLAIM_HEADERS, hasAllBenlaiClaimHeaders } from '../constants/benlaiClaims';
 
 import LocalIcon from '@/components/LocalIcon';
 import { Gateway, CORSConfig, Tenant } from '@/types/gateway';
@@ -364,7 +366,7 @@ export function RouterConfig({
                 </div>
 
                 {router.auth && (
-                  <div className="pl-6">
+                  <div className="pl-6 space-y-3">
                     <Select
                       size="sm"
                       label={t('gateway.auth_mode')}
@@ -374,9 +376,13 @@ export function RouterConfig({
                         const mode = e.target.value;
                         if (!mode) return;
                         const updatedRouters = [...routers];
+                        const prevBenlai = router.auth?.benlaiClaims;
                         updatedRouters[index] = {
                           ...updatedRouters[index],
-                          auth: { mode }
+                          auth:
+                            mode === 'jwt' && prevBenlai !== undefined
+                              ? { mode, benlaiClaims: prevBenlai }
+                              : { mode },
                         };
                         updateConfig({ routers: updatedRouters });
                       }}
@@ -389,6 +395,48 @@ export function RouterConfig({
                         {t('gateway.auth_mode_none')}
                       </SelectItem>
                     </Select>
+
+                    {(router.auth.mode || 'oauth2') === 'jwt' && (
+                      <div className="rounded-medium border border-content2 bg-content1 p-3 space-y-2">
+                        <Checkbox
+                          size="sm"
+                          isSelected={
+                            router.auth.benlaiClaims === true ||
+                            (router.auth.benlaiClaims === undefined &&
+                              hasAllBenlaiClaimHeaders(parsedConfig))
+                          }
+                          onValueChange={(checked) => {
+                            const updatedRouters = [...routers];
+                            updatedRouters[index] = {
+                              ...updatedRouters[index],
+                              auth: {
+                                ...updatedRouters[index].auth,
+                                mode: 'jwt',
+                                benlaiClaims: checked,
+                              },
+                            };
+                            updateConfig({ routers: updatedRouters });
+                          }}
+                        >
+                          <span className="text-sm font-medium">
+                            {t('gateway.benlai_claims', '本来生活 Claim')}
+                          </span>
+                        </Checkbox>
+                        <p className="text-xs text-default-500 pl-6">
+                          {t(
+                            'gateway.benlai_claims_hint',
+                            '保存时自动向工具 Headers 与 MCP 服务 Headers 注入：user_mobile、user_sysno、user_name、employee_id、user_email、dept_code、wecom_id',
+                          )}
+                        </p>
+                        <div className="flex flex-wrap gap-1 pl-6">
+                          {BENLAI_CLAIM_HEADERS.map(([key]) => (
+                            <Chip key={key} size="sm" variant="flat" color="primary" className="h-5 text-xs">
+                              {key}
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

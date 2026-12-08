@@ -1035,3 +1035,113 @@ async fn openapi_yaml_preview_metadata_and_editable_name_validation() {
     assert_eq!(imported["data"]["routers"][0]["prefix"], "/gateway/orders-v2");
     assert_eq!(imported["data"]["tools"][0]["name"], "get_order");
 }
+
+#[tokio::test]
+async fn benlai_claims_jwt_option_injects_headers_for_tools_and_http_mcp_servers() {
+    let (base, _hot) = spawn_apiserver().await;
+    let client = reqwest::Client::new();
+    let login: Value = client
+        .post(format!("{base}/api/auth/login"))
+        .json(&json!({"username":"admin","password":"secret-pass"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token = login["token"].as_str().unwrap();
+
+    let yaml = r#"name: benlai-claim-svc
+tenant: default
+routers:
+  - server: rest-srv
+    prefix: /gateway/benlai-rest
+    auth:
+      mode: jwt
+      benlaiClaims: true
+  - server: proxy-srv
+    prefix: /gateway/benlai-proxy
+    auth:
+      mode: jwt
+      benlaiClaims: true
+servers:
+  - name: rest-srv
+    description: REST service
+    allowedTools:
+      - query_order
+tools:
+  - name: query_order
+    method: GET
+    endpoint: https://example.com/orders
+    headers:
+      Content-Type: application/json
+    requestBody: ""
+    responseBody: "{{.Response.Body}}"
+mcpServers:
+  - type: streamable-http
+    name: proxy-srv
+    url: https://example.com/mcp
+    headers:
+      X-Custom: keep-me
+    policy: onStart
+    preinstalled: false
+  - type: stdio
+    name: local-stdio
+    command: echo
+    args: ["hi"]
+    policy: onDemand
+    preinstalled: false
+"#;
+
+    let create_res = client
+        .post(format!("{base}/api/mcp/configs"))
+        .bearer_auth(token)
+        .header("content-type", "application/yaml")
+        .body(yaml)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(create_res.status(), 201);
+
+    let list: Value = client
+        .get(format!("{base}/api/mcp/configs"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cfg = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "benlai-claim-svc")
+        .unwrap();
+
+    assert_eq!(cfg["routers"][0]["auth"]["benlaiClaims"], true);
+
+    let expected = [
+        ("user_mobile", "{{.Request.Claims.user_mobile}}"),
+        ("user_sysno", "{{.Request.Claims.user_sysno}}"),
+        ("user_name", "{{.Request.Claims.user_name}}"),
+        ("employee_id", "{{.Request.Claims.employee_id}}"),
+        ("user_email", "{{.Request.Claims.user_email}}"),
+        ("dept_code", "{{.Request.Claims.dept_code}}"),
+        ("wecom_id", "{{.Request.Claims.wecom_id}}"),
+    ];
+
+    let tool_headers = cfg["tools"][0]["headers"].as_object().unwrap();
+    assert_eq!(tool_headers["Content-Type"], "application/json");
+    for (k, v) in expected {
+        assert_eq!(tool_headers[k], v, "missing tool header {k}");
+    }
+
+    let proxy_headers = cfg["mcpServers"][0]["headers"].as_object().unwrap();
+    assert_eq!(proxy_headers["X-Custom"], "keep-me");
+    for (k, v) in expected {
+        assert_eq!(proxy_headers[k], v, "missing mcpServer header {k}");
+    }
+
+    assert!(cfg["mcpServers"][1].get("headers").is_none());
+}

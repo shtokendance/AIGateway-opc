@@ -38,6 +38,7 @@ for line in sys.stdin:
             cors: None,
             auth: Some(AuthConfig {
                 mode: "oauth2".into(),
+                ..Default::default()
             }),
         }],
         mcp_servers: vec![MCPServerConfig {

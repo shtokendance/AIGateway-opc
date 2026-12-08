@@ -36,6 +36,7 @@ import {useNavigate} from 'react-router-dom';
 
 import {ConfigEditor} from './components/ConfigEditor';
 import OpenAPIImport from './components/OpenAPIImport';
+import {applyBenlaiClaimHeadersOnSave} from './constants/benlaiClaims';
 import {defaultConfig} from './constants/defaultConfig';
 
 import LocalIcon from '@/components/LocalIcon';
@@ -311,6 +312,9 @@ export function GatewayManager() {
         }
       });
 
+      // Inject or strip Benlai Claim headers according to router JWT auth checkbox
+      applyBenlaiClaimHeadersOnSave(parsedConfig);
+
       // Convert back to YAML string
       const cleanedConfig = yaml.dump(parsedConfig);
 
@@ -414,6 +418,9 @@ export function GatewayManager() {
           delete parsedConfig[field];
         }
       });
+
+      // Inject or strip Benlai Claim headers according to router JWT auth checkbox
+      applyBenlaiClaimHeadersOnSave(parsedConfig);
 
       // Convert back to YAML string
       const cleanedConfig = yaml.dump(parsedConfig);

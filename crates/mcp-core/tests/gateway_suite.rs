@@ -1061,7 +1061,7 @@ for line in sys.stdin:
                 prefix: "/ta/public".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: Some(AuthConfig { mode: "none".into() }), // explicitly public
+                auth: Some(AuthConfig { mode: "none".into(), ..Default::default() }), // explicitly public
             },
             RouterConfig {
                 server: "http-proxy-a".into(),
@@ -1147,7 +1147,7 @@ for line in sys.stdin:
             prefix: "/tc/strict".into(),
             sse_prefix: None,
             cors: None,
-            auth: Some(AuthConfig { mode: "jwt".into() }), // tenant-c has NO secret -> 401
+            auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }), // tenant-c has NO secret -> 401
         }],
         servers: vec![ServerConfig {
             name: "rest-c".into(),

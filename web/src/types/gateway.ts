@@ -84,6 +84,7 @@ export interface RouterConfig {
 
 export interface AuthConfig {
   mode: string;
+  benlaiClaims?: boolean;
 }
 
 export interface CORSConfig {

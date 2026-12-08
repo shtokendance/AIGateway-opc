@@ -30,9 +30,51 @@ pub struct MCPConfig {
     pub mcp_servers: Vec<MCPServerConfig>,
 }
 
+pub const BENLAI_CLAIM_HEADERS: &[(&str, &str)] = &[
+    ("user_mobile", "{{.Request.Claims.user_mobile}}"),
+    ("user_sysno", "{{.Request.Claims.user_sysno}}"),
+    ("user_name", "{{.Request.Claims.user_name}}"),
+    ("employee_id", "{{.Request.Claims.employee_id}}"),
+    ("user_email", "{{.Request.Claims.user_email}}"),
+    ("dept_code", "{{.Request.Claims.dept_code}}"),
+    ("wecom_id", "{{.Request.Claims.wecom_id}}"),
+];
+
 impl MCPConfig {
     pub fn from_yaml(yaml_str: &str) -> Result<Self, ConfigError> {
         Ok(serde_yaml::from_str(yaml_str)?)
+    }
+
+    /// Normalizes `auth.benlai_claims` and, when any JWT router enables `benlai_claims`,
+    /// injects the 7 Benlai Claim template headers into all tools and HTTP MCP servers.
+    pub fn apply_benlai_claim_headers(&mut self) {
+        let mut enabled = false;
+        for router in &mut self.routers {
+            if let Some(auth) = &mut router.auth {
+                if auth.mode.eq_ignore_ascii_case("jwt") {
+                    if auth.benlai_claims {
+                        enabled = true;
+                    }
+                } else {
+                    auth.benlai_claims = false;
+                }
+            }
+        }
+        if !enabled {
+            return;
+        }
+        for tool in &mut self.tools {
+            for (k, v) in BENLAI_CLAIM_HEADERS {
+                tool.headers.insert((*k).to_string(), (*v).to_string());
+            }
+        }
+        for ms in &mut self.mcp_servers {
+            if matches!(ms.server_type.as_str(), "sse" | "streamable-http") {
+                for (k, v) in BENLAI_CLAIM_HEADERS {
+                    ms.headers.insert((*k).to_string(), (*v).to_string());
+                }
+            }
+        }
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
@@ -200,10 +242,16 @@ pub struct CORSConfig {
     pub allow_credentials: bool,
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthConfig {
     pub mode: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub benlai_claims: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

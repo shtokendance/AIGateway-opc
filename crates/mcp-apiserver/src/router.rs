@@ -847,6 +847,7 @@ async fn create_config(
     if cfg.tenant.trim().is_empty() {
         cfg.tenant = "default".into();
     }
+    cfg.apply_benlai_claim_headers();
     if let Err((code, msg)) = check_tenant_permission(&st, &claims, &cfg.tenant, Some(&cfg), lang).await {
         return (code, Json(json!({ "error": msg }))).into_response();
     }
@@ -925,6 +926,7 @@ async fn update_config(
     if cfg.tenant.trim().is_empty() {
         cfg.tenant = "default".into();
     }
+    cfg.apply_benlai_claim_headers();
     // Match `unla/internal/apiserver/handler/mcp.go:296-303`: missing server -> 404 Not Found.
     if !matches!(st.store.get(&cfg.tenant, &cfg.name).await, Ok(Some(_))) {
         return (
