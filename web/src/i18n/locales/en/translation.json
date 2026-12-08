@@ -219,7 +219,7 @@
     "auth_mode_jwt": "Tenant JWT (HS256/384/512)",
     "auth_mode_none": "None (Public)",
     "benlai_claims": "Benlai Claims",
-    "benlai_claims_hint": "Automatically inject into Tool Headers and MCP Server Headers on save: user_mobile, user_sysno, user_name, employee_id, user_email, dept_code, wecom_id",
+    "benlai_claims_hint": "Automatically inject into the target server's Tool Headers or MCP Server Headers on save: user_mobile, user_sysno, user_name, employee_id, user_email, dept_code, wecom_id",
     "allow_origins": "Allowed Origins",
     "allow_methods": "Allowed Methods",
     "allow_headers": "Allowed Headers",

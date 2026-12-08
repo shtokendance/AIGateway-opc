@@ -1,4 +1,10 @@
-import type { Gateway, MCPServerConfig, RouterConfig, ToolConfig } from '@/types/gateway';
+import type {
+  Gateway,
+  MCPServerConfig,
+  RouterConfig,
+  ServerConfig,
+  ToolConfig,
+} from '@/types/gateway';
 
 export const BENLAI_CLAIM_HEADERS: ReadonlyArray<readonly [string, string]> = [
   ['user_mobile', '{{.Request.Claims.user_mobile}}'],
@@ -22,49 +28,66 @@ function hasAllHeaders(headers?: Record<string, string>): boolean {
 }
 
 /**
- * Checks whether existing tools or HTTP MCP servers already contain all 7 Benlai Claim headers,
- * used to auto-reflect checked state for configs created before `benlaiClaims` flag existed.
+ * Checks whether the target server of a specific router (`router.server`) already has
+ * all 7 Benlai Claim headers configured on its associated tools (`servers[].allowedTools`)
+ * or on that HTTP MCP server (`mcpServers[]`).
  */
-export function hasAllBenlaiClaimHeaders(config?: Gateway | null): boolean {
-  if (!config) return false;
-  const tools = config.tools || [];
-  const httpMcpServers = (config.mcpServers || []).filter(
-    (s) => s.type === 'sse' || s.type === 'streamable-http',
-  );
-  if (tools.length === 0 && httpMcpServers.length === 0) {
-    return false;
+export function hasAllBenlaiClaimHeadersForRouter(
+  config: Gateway | null | undefined,
+  routerServerName: string | undefined,
+): boolean {
+  if (!config || !routerServerName?.trim()) return false;
+  const target = routerServerName.trim();
+
+  const matchedServer = (config.servers || []).find((s) => s.name === target);
+  if (matchedServer) {
+    const allowed = new Set(matchedServer.allowedTools || []);
+    const matchedTools = (config.tools || []).filter((t) => allowed.has(t.name));
+    return matchedTools.length > 0 && matchedTools.every((t) => hasAllHeaders(t.headers));
   }
-  const toolsOk = tools.length === 0 || tools.every((tool) => hasAllHeaders(tool.headers));
-  const mcpOk = httpMcpServers.length === 0 || httpMcpServers.every((s) => hasAllHeaders(s.headers));
-  return toolsOk && mcpOk;
+
+  const matchedMcp = (config.mcpServers || []).find(
+    (s) => s.name === target && (s.type === 'sse' || s.type === 'streamable-http'),
+  );
+  if (matchedMcp) {
+    return hasAllHeaders(matchedMcp.headers);
+  }
+
+  return false;
 }
 
 interface EditableGatewayConfig {
   routers?: RouterConfig[];
+  servers?: ServerConfig[];
   tools?: ToolConfig[];
   mcpServers?: MCPServerConfig[];
   [key: string]: unknown;
 }
 
 /**
- * Applies or strips Benlai Claim template headers on save/create based on `routers[].auth.benlaiClaims`:
- * - When any JWT router has `benlaiClaims: true`, injects all 7 headers into `tools[].headers`
- *   (syncing `headersOrder` when present) and HTTP `mcpServers[].headers` (`sse` / `streamable-http`).
- * - When explicitly unchecked (`benlaiClaims: false`) and no router enables it, strips auto-injected
- *   Benlai Claim template headers and removes the `benlaiClaims: false` flag from YAML.
+ * Applies or strips Benlai Claim template headers on save/create, strictly scoped to each
+ * router's target `router.server`:
+ * - If `router.server` points to a REST `servers[]` entry, only tools listed in that server's
+ *   `allowedTools` are modified.
+ * - If `router.server` points to an HTTP `mcpServers[]` entry (`sse` / `streamable-http`),
+ *   only that MCP server's `headers` are modified.
+ * - Unrelated servers, tools, and MCP servers in the same config remain untouched.
  */
 export function applyBenlaiClaimHeadersOnSave(config: EditableGatewayConfig): void {
   const routers = Array.isArray(config.routers) ? config.routers : [];
-  let anyEnabled = false;
-  let anyExplicitlyDisabled = false;
+  const servers = Array.isArray(config.servers) ? config.servers : [];
+
+  const enabledServers = new Set<string>();
+  const explicitlyDisabledServers = new Set<string>();
 
   for (const router of routers) {
     if (!router?.auth) continue;
+    const target = router.server?.trim();
     if (router.auth.mode === 'jwt') {
       if (router.auth.benlaiClaims === true) {
-        anyEnabled = true;
+        if (target) enabledServers.add(target);
       } else if (router.auth.benlaiClaims === false) {
-        anyExplicitlyDisabled = true;
+        if (target) explicitlyDisabledServers.add(target);
         delete router.auth.benlaiClaims;
       }
     } else if ('benlaiClaims' in router.auth) {
@@ -72,9 +95,36 @@ export function applyBenlaiClaimHeadersOnSave(config: EditableGatewayConfig): vo
     }
   }
 
-  if (anyEnabled) {
-    if (Array.isArray(config.tools)) {
-      config.tools = config.tools.map((tool) => {
+  const enabledTools = new Set<string>();
+  for (const srv of servers) {
+    if (enabledServers.has(srv.name)) {
+      for (const toolName of srv.allowedTools || []) {
+        enabledTools.add(toolName);
+      }
+    }
+  }
+
+  const disabledTools = new Set<string>();
+  for (const srv of servers) {
+    if (explicitlyDisabledServers.has(srv.name) && !enabledServers.has(srv.name)) {
+      for (const toolName of srv.allowedTools || []) {
+        if (!enabledTools.has(toolName)) {
+          disabledTools.add(toolName);
+        }
+      }
+    }
+  }
+
+  const disabledMcpServers = new Set<string>();
+  for (const name of explicitlyDisabledServers) {
+    if (!enabledServers.has(name)) {
+      disabledMcpServers.add(name);
+    }
+  }
+
+  if (Array.isArray(config.tools) && (enabledTools.size > 0 || disabledTools.size > 0)) {
+    config.tools = config.tools.map((tool) => {
+      if (enabledTools.has(tool.name)) {
         const headers: Record<string, string> = { ...(tool.headers || {}) };
         const headersOrder = Array.isArray(tool.headersOrder) ? [...tool.headersOrder] : undefined;
         for (const [key, template] of BENLAI_CLAIM_HEADERS) {
@@ -84,28 +134,9 @@ export function applyBenlaiClaimHeadersOnSave(config: EditableGatewayConfig): vo
           }
         }
         return headersOrder ? { ...tool, headers, headersOrder } : { ...tool, headers };
-      });
-    }
+      }
 
-    if (Array.isArray(config.mcpServers)) {
-      config.mcpServers = config.mcpServers.map((server) => {
-        if (server.type !== 'sse' && server.type !== 'streamable-http') {
-          return server;
-        }
-        const headers: Record<string, string> = { ...(server.headers || {}) };
-        for (const [key, template] of BENLAI_CLAIM_HEADERS) {
-          headers[key] = template;
-        }
-        return { ...server, headers };
-      });
-    }
-    return;
-  }
-
-  if (anyExplicitlyDisabled) {
-    if (Array.isArray(config.tools)) {
-      config.tools = config.tools.map((tool) => {
-        if (!tool.headers) return tool;
+      if (disabledTools.has(tool.name) && tool.headers) {
         const headers: Record<string, string> = { ...tool.headers };
         const removedKeys = new Set<string>();
         for (const [key] of BENLAI_CLAIM_HEADERS) {
@@ -118,14 +149,30 @@ export function applyBenlaiClaimHeadersOnSave(config: EditableGatewayConfig): vo
           ? tool.headersOrder.filter((k) => !removedKeys.has(k))
           : undefined;
         return headersOrder ? { ...tool, headers, headersOrder } : { ...tool, headers };
-      });
-    }
+      }
 
-    if (Array.isArray(config.mcpServers)) {
-      config.mcpServers = config.mcpServers.map((server) => {
-        if (!server.headers || (server.type !== 'sse' && server.type !== 'streamable-http')) {
-          return server;
+      return tool;
+    });
+  }
+
+  if (
+    Array.isArray(config.mcpServers) &&
+    (enabledServers.size > 0 || disabledMcpServers.size > 0)
+  ) {
+    config.mcpServers = config.mcpServers.map((server) => {
+      if (server.type !== 'sse' && server.type !== 'streamable-http') {
+        return server;
+      }
+
+      if (enabledServers.has(server.name)) {
+        const headers: Record<string, string> = { ...(server.headers || {}) };
+        for (const [key, template] of BENLAI_CLAIM_HEADERS) {
+          headers[key] = template;
         }
+        return { ...server, headers };
+      }
+
+      if (disabledMcpServers.has(server.name) && server.headers) {
         const headers: Record<string, string> = { ...server.headers };
         for (const [key] of BENLAI_CLAIM_HEADERS) {
           if (isBenlaiClaimTemplateValue(key, headers[key])) {
@@ -133,7 +180,9 @@ export function applyBenlaiClaimHeadersOnSave(config: EditableGatewayConfig): vo
           }
         }
         return { ...server, headers };
-      });
-    }
+      }
+
+      return server;
+    });
   }
 }

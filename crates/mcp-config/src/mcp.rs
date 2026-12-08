@@ -45,31 +45,44 @@ impl MCPConfig {
         Ok(serde_yaml::from_str(yaml_str)?)
     }
 
-    /// Normalizes `auth.benlai_claims` and, when any JWT router enables `benlai_claims`,
-    /// injects the 7 Benlai Claim template headers into all tools and HTTP MCP servers.
+    /// Normalizes `auth.benlai_claims` and, for each JWT router with `benlai_claims: true`,
+    /// injects the 7 Benlai Claim template headers ONLY into the tools belonging to that router's
+    /// server (`servers[].allowed_tools`) or that router's HTTP MCP server (`mcp_servers[]`).
     pub fn apply_benlai_claim_headers(&mut self) {
-        let mut enabled = false;
+        let mut enabled_servers: HashSet<String> = HashSet::new();
         for router in &mut self.routers {
             if let Some(auth) = &mut router.auth {
                 if auth.mode.eq_ignore_ascii_case("jwt") {
-                    if auth.benlai_claims {
-                        enabled = true;
+                    if auth.benlai_claims && !router.server.trim().is_empty() {
+                        enabled_servers.insert(router.server.clone());
                     }
                 } else {
                     auth.benlai_claims = false;
                 }
             }
         }
-        if !enabled {
+        if enabled_servers.is_empty() {
             return;
         }
+        let mut enabled_tools: HashSet<String> = HashSet::new();
+        for server in &self.servers {
+            if enabled_servers.contains(&server.name) {
+                for tool_name in &server.allowed_tools {
+                    enabled_tools.insert(tool_name.clone());
+                }
+            }
+        }
         for tool in &mut self.tools {
-            for (k, v) in BENLAI_CLAIM_HEADERS {
-                tool.headers.insert((*k).to_string(), (*v).to_string());
+            if enabled_tools.contains(&tool.name) {
+                for (k, v) in BENLAI_CLAIM_HEADERS {
+                    tool.headers.insert((*k).to_string(), (*v).to_string());
+                }
             }
         }
         for ms in &mut self.mcp_servers {
-            if matches!(ms.server_type.as_str(), "sse" | "streamable-http") {
+            if enabled_servers.contains(&ms.name)
+                && matches!(ms.server_type.as_str(), "sse" | "streamable-http")
+            {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
                     ms.headers.insert((*k).to_string(), (*v).to_string());
                 }

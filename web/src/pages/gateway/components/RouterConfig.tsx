@@ -2,7 +2,7 @@ import { Input, Select, SelectItem, Button, Switch, Checkbox, Chip, Accordion, A
 import { useState } from "react";
 import { useTranslation } from 'react-i18next';
 
-import { BENLAI_CLAIM_HEADERS, hasAllBenlaiClaimHeaders } from '../constants/benlaiClaims';
+import { BENLAI_CLAIM_HEADERS, hasAllBenlaiClaimHeadersForRouter } from '../constants/benlaiClaims';
 
 import LocalIcon from '@/components/LocalIcon';
 import { Gateway, CORSConfig, Tenant } from '@/types/gateway';
@@ -403,7 +403,7 @@ export function RouterConfig({
                           isSelected={
                             router.auth.benlaiClaims === true ||
                             (router.auth.benlaiClaims === undefined &&
-                              hasAllBenlaiClaimHeaders(parsedConfig))
+                              hasAllBenlaiClaimHeadersForRouter(parsedConfig, router.server))
                           }
                           onValueChange={(checked) => {
                             const updatedRouters = [...routers];

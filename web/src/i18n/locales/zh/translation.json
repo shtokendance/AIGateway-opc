@@ -219,7 +219,7 @@
     "auth_mode_jwt": "租户 JWT (HS256/384/512)",
     "auth_mode_none": "无认证（公开）",
     "benlai_claims": "本来生活 Claim",
-    "benlai_claims_hint": "保存时自动向工具 Headers 与 MCP 服务 Headers 注入：user_mobile、user_sysno、user_name、employee_id、user_email、dept_code、wecom_id",
+    "benlai_claims_hint": "保存时自动向当前路由对应服务的工具 Headers 或 MCP 服务 Headers 注入：user_mobile、user_sysno、user_name、employee_id、user_email、dept_code、wecom_id",
     "allow_origins": "允许的源",
     "allow_methods": "允许的方法",
     "allow_headers": "允许的头部",

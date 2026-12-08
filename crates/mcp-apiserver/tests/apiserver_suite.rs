@@ -1059,20 +1059,39 @@ routers:
     auth:
       mode: jwt
       benlaiClaims: true
+  - server: other-rest-srv
+    prefix: /gateway/other-rest
+    auth:
+      mode: jwt
   - server: proxy-srv
     prefix: /gateway/benlai-proxy
     auth:
       mode: jwt
       benlaiClaims: true
+  - server: other-proxy-srv
+    prefix: /gateway/other-proxy
+    auth:
+      mode: jwt
 servers:
   - name: rest-srv
-    description: REST service
+    description: REST service with benlai claims
     allowedTools:
       - query_order
+  - name: other-rest-srv
+    description: REST service without benlai claims
+    allowedTools:
+      - other_tool
 tools:
   - name: query_order
     method: GET
     endpoint: https://example.com/orders
+    headers:
+      Content-Type: application/json
+    requestBody: ""
+    responseBody: "{{.Response.Body}}"
+  - name: other_tool
+    method: GET
+    endpoint: https://example.com/other
     headers:
       Content-Type: application/json
     requestBody: ""
@@ -1083,6 +1102,13 @@ mcpServers:
     url: https://example.com/mcp
     headers:
       X-Custom: keep-me
+    policy: onStart
+    preinstalled: false
+  - type: streamable-http
+    name: other-proxy-srv
+    url: https://example.com/other-mcp
+    headers:
+      X-Other: untouched
     policy: onStart
     preinstalled: false
   - type: stdio
@@ -1120,6 +1146,7 @@ mcpServers:
         .unwrap();
 
     assert_eq!(cfg["routers"][0]["auth"]["benlaiClaims"], true);
+    assert!(cfg["routers"][1]["auth"].get("benlaiClaims").is_none());
 
     let expected = [
         ("user_mobile", "{{.Request.Claims.user_mobile}}"),
@@ -1131,17 +1158,30 @@ mcpServers:
         ("wecom_id", "{{.Request.Claims.wecom_id}}"),
     ];
 
+    // Target REST server's tool gets all 7 Benlai Claim headers
     let tool_headers = cfg["tools"][0]["headers"].as_object().unwrap();
     assert_eq!(tool_headers["Content-Type"], "application/json");
     for (k, v) in expected {
         assert_eq!(tool_headers[k], v, "missing tool header {k}");
     }
 
+    // Unchecked REST server's tool MUST NOT receive Benlai Claim headers
+    let other_tool_headers = cfg["tools"][1]["headers"].as_object().unwrap();
+    assert_eq!(other_tool_headers.len(), 1);
+    assert_eq!(other_tool_headers["Content-Type"], "application/json");
+
+    // Target HTTP MCP server gets all 7 Benlai Claim headers
     let proxy_headers = cfg["mcpServers"][0]["headers"].as_object().unwrap();
     assert_eq!(proxy_headers["X-Custom"], "keep-me");
     for (k, v) in expected {
         assert_eq!(proxy_headers[k], v, "missing mcpServer header {k}");
     }
 
-    assert!(cfg["mcpServers"][1].get("headers").is_none());
+    // Unchecked HTTP MCP server MUST NOT receive Benlai Claim headers
+    let other_proxy_headers = cfg["mcpServers"][1]["headers"].as_object().unwrap();
+    assert_eq!(other_proxy_headers.len(), 1);
+    assert_eq!(other_proxy_headers["X-Other"], "untouched");
+
+    // STDIO server stays untouched
+    assert!(cfg["mcpServers"][2].get("headers").is_none());
 }
