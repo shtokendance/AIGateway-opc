@@ -1,17 +1,18 @@
 # syntax=docker/dockerfile:1.7
-ARG NODE_IMAGE=node:22-alpine
-ARG NGINX_IMAGE=nginx:1.27-alpine
+# 基础镜像已预置：node 自带 pnpm@9.15.0 与 npmmirror；nginx 为官方镜像
+ARG NODE_IMAGE=registry.cidc-rp-12.joint.cmecloud.cn/blsh/node:22-alpine
+ARG NGINX_IMAGE=registry.cidc-rp-12.joint.cmecloud.cn/blsh/nginx:1.27-alpine
 
 FROM ${NODE_IMAGE} AS web-builder
 
-# Optional registry mirror (e.g. https://registry.npmmirror.com)
+# 仅在回退到官方镜像时生效
 ARG NPM_REGISTRY=
 
 WORKDIR /web
 RUN if [ -n "${NPM_REGISTRY}" ]; then \
       npm config set registry "${NPM_REGISTRY}"; \
     fi \
-    && npm install -g pnpm@9.15.0
+    && { [ "$(pnpm --version 2>/dev/null || true)" = "9.15.0" ] || npm install -g pnpm@9.15.0; }
 
 COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
