@@ -7,8 +7,6 @@ import LocalIcon from '@/components/LocalIcon';
 import { getCurrentUser } from '@/services/api';
 import { toast } from '@/utils/toast';
 
-import logoImg from '/logo.png';
-
 interface LayoutProps {
   children: React.ReactNode;
 }
@@ -127,14 +125,19 @@ export function Layout({ children }: LayoutProps) {
   const displayName = userInfo?.username || 'User';
   const displayInitial = displayName.charAt(0).toUpperCase();
 
+  const appTitle = window.RUNTIME_CONFIG?.title || 'OPC-AI-GATEWAY';
+  const appLogo = isDark
+    ? (window.RUNTIME_CONFIG?.logoDark || window.RUNTIME_CONFIG?.logo || '/logo-dark.png')
+    : (window.RUNTIME_CONFIG?.logo || '/logo.png');
+
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <img src={logoImg} alt="" />
+          <img src={appLogo} alt={appTitle} />
           <div>
-            <div>bl-mcp-gateway</div>
-            <small>{window.RUNTIME_CONFIG?.version || 'dev'}</small>
+            <div>{appTitle}</div>
+            <small>tokendance</small>
           </div>
         </div>
 

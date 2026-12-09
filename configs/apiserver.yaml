@@ -81,6 +81,9 @@ jwt:
 
 # Web configuration for frontend runtime config
 web:
+  title: "${WEB_TITLE:OPC-AI-GATEWAY}"
+  logo: "${WEB_LOGO:/logo.png}"
+  logo_dark: "${WEB_LOGO_DARK:/logo-dark.png}"
   api_base_url: "${VITE_API_BASE_URL:/api}"
   ws_base_url: "${VITE_WS_BASE_URL:/api/ws}"
   mcp_gateway_base_url: "${VITE_MCP_GATEWAY_BASE_URL:/gateway}"

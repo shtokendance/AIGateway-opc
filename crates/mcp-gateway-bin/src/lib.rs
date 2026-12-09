@@ -520,6 +520,21 @@ pub async fn build_app_with_stdio(
     let runtime_cfg = if let Some(ac) = &api_cfg {
         let def = RuntimeWebConfig::default();
         RuntimeWebConfig {
+            title: if ac.web.title.is_empty() {
+                def.title
+            } else {
+                ac.web.title.clone()
+            },
+            logo: if ac.web.logo.is_empty() {
+                def.logo
+            } else {
+                ac.web.logo.clone()
+            },
+            logo_dark: if ac.web.logo_dark.is_empty() {
+                def.logo_dark
+            } else {
+                ac.web.logo_dark.clone()
+            },
             api_base_url: if ac.web.api_base_url.is_empty() {
                 def.api_base_url
             } else {

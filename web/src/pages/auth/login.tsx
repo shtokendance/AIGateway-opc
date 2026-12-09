@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom';
 import LocalIcon from '@/components/LocalIcon';
 import api from '@/services/api';
 import { toast } from '@/utils/toast';
-import logoImg from '/logo.png';
 
 interface OAuthProvider {
   enabled: boolean;
@@ -154,14 +153,19 @@ export function LoginPage() {
     window.localStorage.setItem('i18nextLng', nextLang);
   };
 
+  const appTitle = window.RUNTIME_CONFIG?.title || 'OPC-AI-GATEWAY';
+  const appLogo = isDark
+    ? (window.RUNTIME_CONFIG?.logoDark || window.RUNTIME_CONFIG?.logo || '/logo-dark.png')
+    : (window.RUNTIME_CONFIG?.logo || '/logo.png');
+
   return (
     <div className="login">
       <form className="card" onSubmit={handleLogin} aria-labelledby="login-title">
         <div className="brand">
-          <img src={logoImg} alt="" />
+          <img src={appLogo} alt={appTitle} />
           <div>
-            <span id="login-title">bl-mcp-gateway</span>
-            <small>MCP Gateway Admin</small>
+            <span id="login-title">{appTitle}</span>
+            <small>tokendance</small>
           </div>
         </div>
 

@@ -49,6 +49,9 @@ if (savedTheme === 'dark') {
 
 // Define proper types for RUNTIME_CONFIG
 export interface RuntimeConfig {
+  title: string;
+  logo: string;
+  logoDark: string;
   apiBaseUrl: string;
   debugMode: boolean;
   version: string;
@@ -64,6 +67,9 @@ export interface RuntimeConfig {
 
 // Provide defaults for runtime config
 const defaultRuntimeConfig: RuntimeConfig = {
+  title: 'OPC-AI-GATEWAY',
+  logo: '/logo.png',
+  logoDark: '/logo-dark.png',
   apiBaseUrl: '',
   debugMode: false,
   version: '0.0.0',
@@ -141,6 +147,15 @@ const fetchRuntimeConfig = async () => {
       ...defaultRuntimeConfig,
       LLM_CONFIG_ADMIN_ONLY: false
     };
+  }
+
+  // Apply configurable title and favicon
+  const appTitle = window.RUNTIME_CONFIG.title || defaultRuntimeConfig.title;
+  const appLogo = window.RUNTIME_CONFIG.logo || defaultRuntimeConfig.logo;
+  document.title = appTitle;
+  const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (iconLink && appLogo) {
+    iconLink.href = appLogo;
   }
 
   // Render the main application using the existing root

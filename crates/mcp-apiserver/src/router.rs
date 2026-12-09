@@ -40,6 +40,9 @@ pub struct ApiState {
 
 #[derive(Debug, Clone)]
 pub struct RuntimeWebConfig {
+    pub title: String,
+    pub logo: String,
+    pub logo_dark: String,
     pub api_base_url: String,
     pub ws_base_url: String,
     pub mcp_gateway_base_url: String,
@@ -55,6 +58,9 @@ pub struct RuntimeWebConfig {
 impl Default for RuntimeWebConfig {
     fn default() -> Self {
         Self {
+            title: "OPC-AI-GATEWAY".into(),
+            logo: "/logo.png".into(),
+            logo_dark: "/logo-dark.png".into(),
             api_base_url: "/api".into(),
             ws_base_url: "/api/ws".into(),
             mcp_gateway_base_url: String::new(),
@@ -227,6 +233,9 @@ async fn check_tenant_permission(
 
 async fn runtime_config(State(st): State<ApiState>) -> Json<Value> {
     Json(json!({
+        "title": st.runtime_cfg.title,
+        "logo": st.runtime_cfg.logo,
+        "logoDark": st.runtime_cfg.logo_dark,
         "VITE_API_BASE_URL": st.runtime_cfg.api_base_url,
         "VITE_WS_BASE_URL": st.runtime_cfg.ws_base_url,
         "VITE_MCP_GATEWAY_BASE_URL": st.runtime_cfg.mcp_gateway_base_url,

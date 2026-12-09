@@ -383,6 +383,9 @@ pub struct I18nConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WebRuntimeAppConfig {
+    pub title: String,
+    pub logo: String,
+    pub logo_dark: String,
     pub api_base_url: String,
     pub ws_base_url: String,
     pub mcp_gateway_base_url: String,

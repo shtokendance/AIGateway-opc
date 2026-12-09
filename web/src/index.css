@@ -119,8 +119,20 @@ p { margin: 0; }
   z-index: 30;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 650; color: var(--ink); }
-.brand img { width: 28px; height: 28px; border-radius: 7px; box-shadow: 0 2px 6px rgba(37, 106, 191, 0.18); }
-.brand small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.brand img { width: 34px; height: 34px; object-fit: contain; background: transparent; flex: none; }
+.brand > div > div, .brand > div > span {
+  font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.25;
+}
+.brand small {
+  display: inline-block; margin-top: 2px;
+  font-weight: 600; font-size: 11px; letter-spacing: 0.06em;
+  background: linear-gradient(90deg, #256abf 0%, #6366f1 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+:root.dark .brand small {
+  background: linear-gradient(90deg, #60a5fa 0%, #a5b4fc 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
 .nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; }
 .nav-section {
   padding: 10px 10px 4px;
