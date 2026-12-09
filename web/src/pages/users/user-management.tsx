@@ -1,29 +1,9 @@
-import {
-  Table,
-  TableHeader,
-  TableColumn,
-  TableBody,
-  TableRow,
-  TableCell,
-  Button,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  useDisclosure,
-  Input,
-  Select,
-  SelectItem,
-  Switch,
-  Modal,
-} from '@heroui/react';
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LocalIcon from '@/components/LocalIcon';
-import { MultiSelectAutocomplete } from "@/components/ui/MultiSelectAutocomplete";
 import { getUsers, createUser, updateUser, deleteUser, toggleUserStatus, getTenants, getUserWithTenants } from '@/services/api';
-import {User, Tenant, CreateUserForm, UpdateUserForm} from '@/types/user';
+import { User, Tenant, CreateUserForm, UpdateUserForm } from '@/types/user';
 
 export function UserManagement() {
   const { t } = useTranslation();
@@ -32,6 +12,10 @@ export function UserManagement() {
   const [loading, setLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [userToDelete, setUserToDelete] = useState<string>('');
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isUpdateOpen, setIsUpdateOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+
   const [createForm, setCreateForm] = useState<CreateUserForm>({
     username: '',
     password: '',
@@ -42,22 +26,6 @@ export function UserManagement() {
     username: '',
     tenantIds: [],
   });
-
-  const {
-    isOpen: isCreateOpen,
-    onOpen: onCreateOpen,
-    onClose: onCreateClose,
-  } = useDisclosure();
-  const {
-    isOpen: isUpdateOpen,
-    onOpen: onUpdateOpen,
-    onClose: onUpdateClose,
-  } = useDisclosure();
-  const {
-    isOpen: isDeleteOpen,
-    onOpen: onDeleteOpen,
-    onClose: onDeleteClose,
-  } = useDisclosure();
 
   const fetchTenants = useCallback(async () => {
     try {
@@ -84,10 +52,11 @@ export function UserManagement() {
     fetchTenants();
   }, [fetchUsers, fetchTenants]);
 
-  const handleCreate = async () => {
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
     try {
       await createUser(createForm);
-      onCreateClose();
+      setIsCreateOpen(false);
       fetchUsers();
       setCreateForm({ username: '', password: '', role: 'normal', tenantIds: [] });
     } catch {
@@ -95,11 +64,12 @@ export function UserManagement() {
     }
   };
 
-  const handleUpdate = async () => {
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!selectedUser) return;
     try {
       await updateUser(updateForm);
-      onUpdateClose();
+      setIsUpdateOpen(false);
       fetchUsers();
       setSelectedUser(null);
       setUpdateForm({ username: '', tenantIds: [] });
@@ -110,13 +80,13 @@ export function UserManagement() {
 
   const openDeleteConfirm = (username: string) => {
     setUserToDelete(username);
-    onDeleteOpen();
+    setIsDeleteOpen(true);
   };
 
   const handleDelete = async () => {
     try {
       await deleteUser(userToDelete);
-      onDeleteClose();
+      setIsDeleteOpen(false);
       fetchUsers();
     } catch {
       // Error already handled in the API function
@@ -131,9 +101,9 @@ export function UserManagement() {
         username: userData.username,
         role: userData.role,
         isActive: userData.isActive,
-        tenantIds: userData.tenants?.map((t: Tenant) => t.id) || [],
+        tenantIds: userData.tenants?.map((tn: Tenant) => tn.id) || [],
       });
-      onUpdateOpen();
+      setIsUpdateOpen(true);
     } catch {
       // Error already handled in the API function
     }
@@ -148,299 +118,285 @@ export function UserManagement() {
     }
   };
 
-  // Create tenant ID to tenant object mapping for easy lookup
-  const tenantsMap = useMemo(() => {
-    const map = new Map<number, Tenant>();
-    tenants.forEach(tenant => {
-      map.set(tenant.id, tenant);
-    });
-    return map;
-  }, [tenants]);
-
-  // Get tenant items for MultiSelectAutocomplete
-  const getTenantItems = useCallback(() => {
-    return tenants
-      .filter(tenant => tenant.isActive)
-      .map(tenant => `${tenant.name}(${tenant.prefix})`);
-  }, [tenants]);
-
-  // Get selected tenant items for MultiSelectAutocomplete
-  const getSelectedTenantItems = useCallback((tenantIds: number[] = []) => {
-    return tenantIds.map(id => {
-      const tenant = tenantsMap.get(id);
-      return tenant ? `${tenant.name}(${tenant.prefix})` : '';
-    }).filter(Boolean);
-  }, [tenantsMap]);
-
-  // Handle tenant selection for MultiSelectAutocomplete component
-  const handleCreateTenantSelect = (selectedTenantNames: string[]) => {
-    const tenantIds = selectedTenantNames.map(name => {
-      const tenant = tenants.find(t => `${t.name}(${t.prefix})` === name);
-      return tenant?.id;
-    }).filter((id): id is number => id !== undefined);
-    
+  const toggleCreateTenant = (id: number, checked: boolean) => {
+    const curr = createForm.tenantIds || [];
     setCreateForm({
       ...createForm,
-      tenantIds
+      tenantIds: checked ? [...curr, id] : curr.filter((x) => x !== id),
     });
   };
 
-  const handleUpdateTenantSelect = (selectedTenantNames: string[]) => {
-    const tenantIds = selectedTenantNames.map(name => {
-      const tenant = tenants.find(t => `${t.name}(${t.prefix})` === name);
-      return tenant?.id;
-    }).filter((id): id is number => id !== undefined);
-    
+  const toggleUpdateTenant = (id: number, checked: boolean) => {
+    const curr = updateForm.tenantIds || [];
     setUpdateForm({
       ...updateForm,
-      tenantIds
+      tenantIds: checked ? [...curr, id] : curr.filter((x) => x !== id),
     });
   };
 
+  const activeTenants = tenants.filter((tn) => tn.isActive);
+
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">{t('users.title')}</h1>
-        <Button
-          color="primary"
-          startContent={<LocalIcon icon="lucide:plus" />}
-          onPress={onCreateOpen}
-        >
-          {t('users.add')}
-        </Button>
+    <div>
+      <div className="page-head">
+        <h1>{t('users.title')}</h1>
+        <div className="row">
+          <button type="button" className="small" onClick={fetchUsers}>
+            <LocalIcon icon="lucide:refresh-cw" width={15} height={15} />
+            {t('common.refresh', 'Refresh')}
+          </button>
+          <button type="button" className="primary" onClick={() => setIsCreateOpen(true)}>
+            <LocalIcon icon="lucide:plus" width={16} height={16} />
+            {t('users.add')}
+          </button>
+        </div>
       </div>
 
-      <Table aria-label={t('users.title')}>
-        <TableHeader>
-          <TableColumn>{t('users.username')}</TableColumn>
-          <TableColumn>{t('users.role')}</TableColumn>
-          <TableColumn>{t('users.status')}</TableColumn>
-          <TableColumn>{t('users.created_at')}</TableColumn>
-          <TableColumn>{t('users.actions')}</TableColumn>
-        </TableHeader>
-        <TableBody
-          loadingContent={<div>{t('common.loading')}</div>}
-          loadingState={loading ? 'loading' : 'idle'}
-        >
-          {users.map((user) => (
-            <TableRow key={user.id}>
-              <TableCell>{user.username}</TableCell>
-              <TableCell>{user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}</TableCell>
-              <TableCell>
-                <span
-                  className={`px-2 py-1 rounded-full text-xs ${
-                    user.isActive
-                      ? 'bg-success-100 text-success-800'
-                      : 'bg-danger-100 text-danger-800'
-                  }`}
-                >
-                  {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
-                </span>
-              </TableCell>
-              <TableCell>
-                {new Date(user.createdAt).toLocaleString()}
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      size="sm"
-                      isSelected={user.isActive}
-                      onValueChange={() => handleToggleStatus(user)}
-                    />
-                    <span className="text-sm text-gray-600">
+      {loading ? (
+        <p className="placeholder">{t('common.loading')}</p>
+      ) : users.length === 0 ? (
+        <div className="empty">{t('common.no_data', 'No users')}</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('users.username')}</th>
+                <th>{t('users.role')}</th>
+                <th>{t('users.status')}</th>
+                <th>{t('users.created_at')}</th>
+                <th className="actions">{t('users.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.id}>
+                  <td><strong>{user.username}</strong></td>
+                  <td>
+                    <span className="chip">
+                      {user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`status ${user.isActive ? 'good' : 'critical'}`}>
                       {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
                     </span>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="light"
-                      onPress={() => handleEdit(user)}
-                    >
-                      {t('users.edit')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      color="danger"
-                      variant="light"
-                      onPress={() => openDeleteConfirm(user.username)}
-                    >
-                      {t('users.delete')}
-                    </Button>
-                  </div>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+                  </td>
+                  <td className="nowrap">{new Date(user.createdAt).toLocaleString()}</td>
+                  <td className="actions">
+                    <div className="row" style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => handleToggleStatus(user)}
+                      >
+                        {user.isActive ? t('users.status_disabled') : t('users.status_enabled')}
+                      </button>
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => handleEdit(user)}
+                      >
+                        {t('users.edit')}
+                      </button>
+                      <button
+                        type="button"
+                        className="small danger"
+                        onClick={() => openDeleteConfirm(user.username)}
+                      >
+                        {t('users.delete')}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-      {/* Create User Modal */}
-      <Modal isOpen={isCreateOpen} onClose={onCreateClose} size="lg">
-        <ModalContent>
-          <ModalHeader>{t('users.add')}</ModalHeader>
-          <ModalBody>
-            <div className="flex flex-col gap-4">
-              <Input
-                label={t('users.username')}
-                value={createForm.username}
-                onChange={(e) =>
-                  setCreateForm({ ...createForm, username: e.target.value })
-                }
-              />
-              <Input
-                label={t('users.password')}
-                type="password"
-                value={createForm.password}
-                onChange={(e) =>
-                  setCreateForm({ ...createForm, password: e.target.value })
-                }
-              />
-              <Select
-                label={t('users.role')}
-                selectedKeys={[createForm.role]}
-                onSelectionChange={(keys) => {
-                  const newRole = Array.from(keys)[0] as 'admin' | 'normal';
-                  setCreateForm({
-                    ...createForm,
-                    role: newRole,
-                    // Clear tenant associations when switching to admin role
-                    tenantIds: newRole === 'admin' ? [] : createForm.tenantIds,
-                  });
-                }}
-              >
-                <SelectItem key="admin" textValue={t('users.role_admin')}>{t('users.role_admin')}</SelectItem>
-                <SelectItem key="normal" textValue={t('users.role_normal')}>{t('users.role_normal')}</SelectItem>
-              </Select>
-
-              {/* Tenant selection section */}
-              {createForm.role === 'normal' && (
-                <div className="mt-2">
-                  <MultiSelectAutocomplete
-                    items={getTenantItems()}
-                    label={t('users.select_tenants')}
-                    selectedItems={getSelectedTenantItems(createForm.tenantIds)}
-                    onSelectionChange={handleCreateTenantSelect}
-                    allowCustomValues={false}
-                    className="mb-4"
+      {/* Create User Dialog */}
+      {isCreateOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsCreateOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <form onSubmit={handleCreate}>
+              <h2>{t('users.add')}</h2>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{t('users.username')}</span>
+                  <input
+                    type="text"
+                    required
+                    value={createForm.username}
+                    onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })}
                   />
-                </div>
-              )}
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onCreateClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              color="primary"
-              onPress={handleCreate}
-              isDisabled={
-                !createForm.username || 
-                !createForm.password ||
-                (createForm.role === 'normal' && (!createForm.tenantIds || createForm.tenantIds.length === 0))
-              }
-            >
-              {t('common.create')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+                </label>
+                <label className="field">
+                  <span>{t('users.password')}</span>
+                  <input
+                    type="password"
+                    required
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                  />
+                </label>
+                <label className="field wide">
+                  <span>{t('users.role')}</span>
+                  <select
+                    value={createForm.role}
+                    onChange={(e) => {
+                      const newRole = e.target.value as 'admin' | 'normal';
+                      setCreateForm({
+                        ...createForm,
+                        role: newRole,
+                        tenantIds: newRole === 'admin' ? [] : createForm.tenantIds,
+                      });
+                    }}
+                  >
+                    <option value="admin">{t('users.role_admin')}</option>
+                    <option value="normal">{t('users.role_normal')}</option>
+                  </select>
+                </label>
 
-      {/* Update User Modal */}
-      <Modal isOpen={isUpdateOpen} onClose={onUpdateClose} size="lg">
-        <ModalContent>
-          <ModalHeader>{t('users.edit')}</ModalHeader>
-          <ModalBody>
-            <div className="flex flex-col gap-4">
-              <Input
-                label={t('users.username')}
-                value={updateForm.username}
-                isReadOnly
-              />
-              <Input
-                label={t('users.password')}
-                type="password"
-                placeholder={t('users.password_placeholder')}
-                value={updateForm.password || ''}
-                onChange={(e) =>
-                  setUpdateForm({ ...updateForm, password: e.target.value })
-                }
-              />
-              <Select
-                label={t('users.role')}
-                selectedKeys={[updateForm.role || '']}
-                onSelectionChange={(keys) => {
-                  const newRole = Array.from(keys)[0] as 'admin' | 'normal';
-                  setUpdateForm({
-                    ...updateForm,
-                    role: newRole,
-                    // Clear tenant associations when switching to admin role
-                    tenantIds: newRole === 'admin' ? [] : updateForm.tenantIds,
-                  });
-                }}
-              >
-                <SelectItem key="admin" textValue={t('users.role_admin')}>{t('users.role_admin')}</SelectItem>
-                <SelectItem key="normal" textValue={t('users.role_normal')}>{t('users.role_normal')}</SelectItem>
-              </Select>
-
-              <div className="flex items-center gap-2">
-                <Switch
-                  isSelected={updateForm.isActive}
-                  onValueChange={(checked) =>
-                    setUpdateForm({ ...updateForm, isActive: checked })
-                  }
-                />
-                <span>
-                  {updateForm.isActive ? t('users.status_enabled') : t('users.status_disabled')}
-                </span>
+                {createForm.role === 'normal' && (
+                  <div className="field wide">
+                    <span>{t('users.select_tenants')}</span>
+                    <div className="model-picks">
+                      {activeTenants.map((tn) => (
+                        <label key={tn.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={(createForm.tenantIds || []).includes(tn.id)}
+                            onChange={(e) => toggleCreateTenant(tn.id, e.target.checked)}
+                          />
+                          <span>{tn.name} ({tn.prefix})</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsCreateOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={
+                    !createForm.username ||
+                    !createForm.password ||
+                    (createForm.role === 'normal' && (!createForm.tenantIds || createForm.tenantIds.length === 0))
+                  }
+                >
+                  {t('common.create')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-              {/* Tenant selection section */}
-              {updateForm.role === 'normal' && (
-                <div className="mt-2">
-                  <MultiSelectAutocomplete
-                    items={getTenantItems()}
-                    label={t('users.select_tenants')}
-                    selectedItems={getSelectedTenantItems(updateForm.tenantIds)}
-                    onSelectionChange={handleUpdateTenantSelect}
-                    allowCustomValues={false}
-                    className="mb-4"
+      {/* Update User Dialog */}
+      {isUpdateOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsUpdateOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <form onSubmit={handleUpdate}>
+              <h2>{t('users.edit')}</h2>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{t('users.username')}</span>
+                  <input type="text" value={updateForm.username} readOnly />
+                </label>
+                <label className="field">
+                  <span>{t('users.password')}</span>
+                  <input
+                    type="password"
+                    placeholder={t('users.password_placeholder')}
+                    value={updateForm.password || ''}
+                    onChange={(e) => setUpdateForm({ ...updateForm, password: e.target.value })}
                   />
+                </label>
+                <label className="field">
+                  <span>{t('users.role')}</span>
+                  <select
+                    value={updateForm.role || 'normal'}
+                    onChange={(e) => {
+                      const newRole = e.target.value as 'admin' | 'normal';
+                      setUpdateForm({
+                        ...updateForm,
+                        role: newRole,
+                        tenantIds: newRole === 'admin' ? [] : updateForm.tenantIds,
+                      });
+                    }}
+                  >
+                    <option value="admin">{t('users.role_admin')}</option>
+                    <option value="normal">{t('users.role_normal')}</option>
+                  </select>
+                </label>
+                <div className="field" style={{ justifyContent: 'center' }}>
+                  <span>{t('users.status')}</span>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(updateForm.isActive)}
+                      onChange={(e) => setUpdateForm({ ...updateForm, isActive: e.target.checked })}
+                    />
+                    <span>{updateForm.isActive ? t('users.status_enabled') : t('users.status_disabled')}</span>
+                  </label>
                 </div>
-              )}
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onUpdateClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button color="primary" onPress={handleUpdate}>
-              {t('common.save')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
 
-      {/* Delete Confirmation Modal */}
-      <Modal isOpen={isDeleteOpen} onClose={onDeleteClose}>
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">{t('users.delete_title')}</ModalHeader>
-          <ModalBody>
-            <p>{t('users.confirm_delete')}</p>
-            <p className="text-danger font-semibold">{userToDelete}</p>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onDeleteClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button color="danger" onPress={handleDelete}>
-              {t('users.delete')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+                {updateForm.role === 'normal' && (
+                  <div className="field wide">
+                    <span>{t('users.select_tenants')}</span>
+                    <div className="model-picks">
+                      {activeTenants.map((tn) => (
+                        <label key={tn.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={(updateForm.tenantIds || []).includes(tn.id)}
+                            onChange={(e) => toggleUpdateTenant(tn.id, e.target.checked)}
+                          />
+                          <span>{tn.name} ({tn.prefix})</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsUpdateOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="submit" className="primary">
+                  {t('common.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {isDeleteOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsDeleteOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <h2>{t('users.delete_title')}</h2>
+              <p>{t('users.confirm_delete')}</p>
+              <p><strong style={{ color: 'var(--critical-ink)' }}>{userToDelete}</strong></p>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsDeleteOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="danger solid" onClick={handleDelete}>
+                  {t('users.delete')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

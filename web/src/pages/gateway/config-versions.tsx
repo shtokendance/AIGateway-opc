@@ -1,4 +1,3 @@
-import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell, Button, Select, SelectItem, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Tooltip } from '@heroui/react';
 import dayjs from 'dayjs';
 import yaml from 'js-yaml';
 import { useEffect, useState, useCallback } from 'react';
@@ -10,7 +9,7 @@ import LocalIcon from '@/components/LocalIcon';
 import { useTheme } from '@/hooks/useTheme';
 import { getMCPConfigVersions, setActiveVersion, getMCPConfigNames, getTenants } from '@/services/api';
 import type { MCPConfigVersion } from '@/types/mcp';
-import {Tenant} from '@/types/user';
+import { Tenant } from '@/types/user';
 
 export function ConfigVersionsPage() {
   const { t } = useTranslation();
@@ -75,7 +74,6 @@ export function ConfigVersionsPage() {
   const handleSetActive = async (name: string, version: number) => {
     try {
       await setActiveVersion(selectedTenant || 'default', name, version);
-      console.log('Config active version set successfully');
       fetchVersions(selectedConfig);
     } catch (error) {
       console.error('Failed to set config active version:', error);
@@ -83,10 +81,11 @@ export function ConfigVersionsPage() {
   };
 
   const handleConfigChange = (value: string) => {
-    setSelectedConfig(value);
+    const nextVal = value || undefined;
+    setSelectedConfig(nextVal);
     const params: Record<string, string> = {};
-    if (value) {
-      params.name = value;
+    if (nextVal) {
+      params.name = nextVal;
     }
     if (selectedTenant) {
       params.tenant = selectedTenant;
@@ -95,11 +94,12 @@ export function ConfigVersionsPage() {
   };
 
   const handleTenantChange = (value: string) => {
-    setSelectedTenant(value);
-    setSelectedConfig(undefined); // Reset selected config when tenant changes
+    const nextVal = value || undefined;
+    setSelectedTenant(nextVal);
+    setSelectedConfig(undefined);
     const params: Record<string, string> = {};
-    if (value) {
-      params.tenant = value;
+    if (nextVal) {
+      params.tenant = nextVal;
     }
     setSearchParams(params);
   };
@@ -117,8 +117,6 @@ export function ConfigVersionsPage() {
         new: record
       });
       setCompareModalVisible(true);
-    } else {
-      console.warn('No previous version available');
     }
   };
 
@@ -130,8 +128,6 @@ export function ConfigVersionsPage() {
         new: latestVersion
       });
       setCompareModalVisible(true);
-    } else {
-      console.warn('No latest version available');
     }
   };
 
@@ -162,284 +158,238 @@ export function ConfigVersionsPage() {
     });
   };
 
-  const columns = [
-    {
-      key: 'name',
-      render: (record: MCPConfigVersion) => record.name,
-    },
-    {
-      key: 'tenant',
-      render: (record: MCPConfigVersion) => record.tenant,
-    },
-    {
-      key: 'version',
-      render: (record: MCPConfigVersion) => record.version,
-    },
-    {
-      key: 'created_by',
-      render: (record: MCPConfigVersion) => record.created_by,
-    },
-    {
-      key: 'created_at',
-      render: (record: MCPConfigVersion) => dayjs(record.created_at).format('YYYY-MM-DD HH:mm:ss'),
-    },
-    {
-      key: 'action_type',
-      render: (record: MCPConfigVersion) => (
-        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-          record.action_type === 'Create' ? 'bg-green-100 text-green-800' :
-          record.action_type === 'Update' ? 'bg-blue-100 text-blue-800' :
-          record.action_type === 'Delete' ? 'bg-red-100 text-red-800' :
-          'bg-gray-100 text-gray-800'
-        }`}>
-          {t(`mcp.configVersions.action_types.${record.action_type.toLowerCase()}`)}
-        </span>
-      ),
-    },
-    {
-      key: 'active',
-      render: (record: MCPConfigVersion) => (
-        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-          record.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-        }`}>
-          {record.is_active ? t('mcp.configVersions.active') : t('mcp.configVersions.inactive')}
-        </span>
-      ),
-    },
-    {
-      key: 'actions',
-      render: (record: MCPConfigVersion) => (
-        <div className="flex items-center gap-2">
-          {record.is_active ? (
-            <span></span>
-          ) : (
-            <Tooltip content={t('mcp.configVersions.rollback')}>
-              <Button
-                isIconOnly
-                size="sm"
-                color="primary"
-                variant="flat"
-                onPress={() => handleSetActive(record.name, record.version)}
-              >
-                <LocalIcon icon="heroicons:arrow-uturn-left" className="h-4 w-4" />
-              </Button>
-            </Tooltip>
-          )}
-          {!record.is_active && (
-            <>
-              {record.version > 1 && (
-                <Tooltip content={t('mcp.configVersions.compare_with_previous')}>
-                  <Button
-                    isIconOnly
-                    size="sm"
-                    color="primary"
-                    variant="flat"
-                    onPress={() => handleCompareWithPrevious(record)}
-                  >
-                    <LocalIcon icon="heroicons:chevron-left" className="h-4 w-4" />
-                  </Button>
-                </Tooltip>
-              )}
-              {record.version < versions.length && (
-                <Tooltip content={t('mcp.configVersions.compare_with_latest')}>
-                  <Button
-                    isIconOnly
-                    size="sm"
-                    color="primary"
-                    variant="flat"
-                    onPress={() => handleCompareWithLatest(record)}
-                  >
-                    <LocalIcon icon="heroicons:chevron-right" className="h-4 w-4" />
-                  </Button>
-                </Tooltip>
-              )}
-            </>
-          )}
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div>
-      <div className="mb-4 flex gap-4">
-        <Select
-          className="mt-1 block w-48"
-          selectedKeys={selectedTenant ? [selectedTenant] : []}
-          onSelectionChange={(keys) => handleTenantChange(Array.from(keys)[0] as string)}
-          aria-label={t('mcp.configVersions.select_tenant')}
-          placeholder={t('mcp.configVersions.select_tenant')}
-        >
-          {tenants.map(tenant => (
-            <SelectItem key={tenant.name} textValue={tenant.name}>{tenant.name}</SelectItem>
-          ))}
-        </Select>
-        <Select
-          className="mt-1 block w-48"
-          selectedKeys={selectedConfig ? [selectedConfig] : []}
-          onSelectionChange={(keys) => handleConfigChange(Array.from(keys)[0] as string)}
-          aria-label={t('mcp.configVersions.select_config')}
-          placeholder={t('mcp.configVersions.select_config')}
-        >
-          {configNames.map(name => (
-            <SelectItem key={name} textValue={name}>{name}</SelectItem>
-          ))}
-        </Select>
+      <div className="page-head">
+        <h1>{t('mcp.configVersions.title')}</h1>
+        <div className="row">
+          <button type="button" className="small" onClick={() => fetchVersions(selectedConfig)}>
+            <LocalIcon icon="lucide:refresh-cw" width={15} height={15} />
+            {t('common.refresh', 'Refresh')}
+          </button>
+        </div>
       </div>
 
-      <Table aria-label={t('mcp.configVersions.title')}>
-        <TableHeader>
-          <TableColumn>{t('mcp.configVersions.name')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.tenant')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.version')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.created_by')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.created_at')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.action_type')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.active')}</TableColumn>
-          <TableColumn>{t('mcp.configVersions.actions')}</TableColumn>
-        </TableHeader>
-        <TableBody
-          loadingContent={<div>{t('common.loading')}</div>}
-          loadingState={loading ? 'loading' : 'idle'}
-        >
-          {versions.map((record) => (
-            <TableRow key={`${record.name}-${record.version}`}>
-              {columns.map((column) => (
-                <TableCell key={column.key}>{column.render(record)}</TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <div className="filters">
+        <label className="field">
+          <span>{t('mcp.configVersions.tenant')}</span>
+          <select
+            aria-label={t('mcp.configVersions.select_tenant')}
+            value={selectedTenant || ''}
+            onChange={(e) => handleTenantChange(e.target.value)}
+          >
+            <option value="">{t('mcp.configVersions.select_tenant')}</option>
+            {tenants.map((tenant) => (
+              <option key={tenant.name} value={tenant.name}>
+                {tenant.name}
+              </option>
+            ))}
+          </select>
+        </label>
 
-      <Modal
-        isOpen={compareModalVisible}
-        onClose={() => setCompareModalVisible(false)}
-        size="5xl"
-        scrollBehavior="inside"
-      >
-        <ModalContent>
-          <ModalHeader>
-            {t('mcp.configVersions.compare_versions')}
-          </ModalHeader>
-          <ModalBody>
-            {selectedVersions.old && selectedVersions.new && (
-              <div className="flex flex-col">
-                <div className="mb-4 flex justify-between items-center">
-                  <div className="flex gap-4">
+        <label className="field">
+          <span>{t('mcp.configVersions.name')}</span>
+          <select
+            aria-label={t('mcp.configVersions.select_config')}
+            value={selectedConfig || ''}
+            onChange={(e) => handleConfigChange(e.target.value)}
+          >
+            <option value="">{t('mcp.configVersions.select_config')}</option>
+            {configNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {loading ? (
+        <p className="placeholder">{t('common.loading')}</p>
+      ) : versions.length === 0 ? (
+        <div className="empty">{t('common.no_data', 'No version history')}</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('mcp.configVersions.name')}</th>
+                <th>{t('mcp.configVersions.tenant')}</th>
+                <th className="num">{t('mcp.configVersions.version')}</th>
+                <th>{t('mcp.configVersions.created_by')}</th>
+                <th>{t('mcp.configVersions.created_at')}</th>
+                <th>{t('mcp.configVersions.action_type')}</th>
+                <th>{t('mcp.configVersions.active')}</th>
+                <th className="actions">{t('mcp.configVersions.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {versions.map((record) => (
+                <tr key={`${record.name}-${record.version}`}>
+                  <td><strong>{record.name}</strong></td>
+                  <td><span className="chip">{record.tenant}</span></td>
+                  <td className="num">v{record.version}</td>
+                  <td>{record.created_by}</td>
+                  <td className="nowrap">{dayjs(record.created_at).format('YYYY-MM-DD HH:mm:ss')}</td>
+                  <td>
+                    <span className="chip">
+                      {t(`mcp.configVersions.action_types.${record.action_type.toLowerCase()}`)}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`status ${record.is_active ? 'good' : ''}`}>
+                      {record.is_active ? t('mcp.configVersions.active') : t('mcp.configVersions.inactive')}
+                    </span>
+                  </td>
+                  <td className="actions">
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      {!record.is_active && (
+                        <button
+                          type="button"
+                          className="small primary"
+                          title={t('mcp.configVersions.rollback')}
+                          onClick={() => handleSetActive(record.name, record.version)}
+                        >
+                          <LocalIcon icon="heroicons:arrow-uturn-left" width={14} height={14} />
+                          {t('mcp.configVersions.rollback')}
+                        </button>
+                      )}
+                      {!record.is_active && record.version > 1 && (
+                        <button
+                          type="button"
+                          className="small"
+                          title={t('mcp.configVersions.compare_with_previous')}
+                          onClick={() => handleCompareWithPrevious(record)}
+                        >
+                          <LocalIcon icon="heroicons:chevron-left" width={14} height={14} />
+                        </button>
+                      )}
+                      {!record.is_active && record.version < versions.length && (
+                        <button
+                          type="button"
+                          className="small"
+                          title={t('mcp.configVersions.compare_with_latest')}
+                          onClick={() => handleCompareWithLatest(record)}
+                        >
+                          <LocalIcon icon="heroicons:chevron-right" width={14} height={14} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Compare Versions Dialog */}
+      {compareModalVisible && (
+        <div className="h5i-backdrop" onClick={() => setCompareModalVisible(false)}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="card-head" style={{ marginBottom: 0 }}>
+                <h2>{t('mcp.configVersions.compare_versions')}</h2>
+                <button
+                  type="button"
+                  className="small"
+                  onClick={() => setShowDiffOnly(!showDiffOnly)}
+                  title={showDiffOnly ? t('mcp.configVersions.show_all') : t('mcp.configVersions.show_diff_only')}
+                >
+                  {showDiffOnly ? t('mcp.configVersions.show_all') : t('mcp.configVersions.show_diff_only')}
+                </button>
+              </div>
+
+              {selectedVersions.old && selectedVersions.new && (
+                <div>
+                  <div style={{ display: 'flex', gap: '24px', marginBottom: '12px', fontSize: '13px', color: 'var(--ink-2)' }}>
                     <div>
-                      <strong>{t('mcp.configVersions.version')}: {selectedVersions.old.version}</strong>
-                      <div>{dayjs(selectedVersions.old.created_at).format('YYYY-MM-DD HH:mm:ss')}</div>
+                      <strong>{t('mcp.configVersions.version')} {selectedVersions.old.version}</strong>
+                      {' · '}
+                      {dayjs(selectedVersions.old.created_at).format('YYYY-MM-DD HH:mm:ss')}
                     </div>
                     <div>
-                      <strong>{t('mcp.configVersions.version')}: {selectedVersions.new.version}</strong>
-                      <div>{dayjs(selectedVersions.new.created_at).format('YYYY-MM-DD HH:mm:ss')}</div>
+                      <strong>{t('mcp.configVersions.version')} {selectedVersions.new.version}</strong>
+                      {' · '}
+                      {dayjs(selectedVersions.new.created_at).format('YYYY-MM-DD HH:mm:ss')}
                     </div>
                   </div>
-                  <Button
-                    isIconOnly
-                    variant="light"
-                    onPress={() => setShowDiffOnly(!showDiffOnly)}
-                    className={`text-gray-600 ${showDiffOnly ? 'bg-gray-100' : ''}`}
-                    title={showDiffOnly ? t('mcp.configVersions.show_all') : t('mcp.configVersions.show_diff_only')}
-                  >
-                    <LocalIcon icon="fluent-mdl2:chevron-fold-10"
-                      className={`w-5 h-5 transition-transform duration-200 ${showDiffOnly ? 'rotate-180' : ''}`}
-                    />
-                  </Button>
-                </div>
 
-                <ReactDiffViewer
-                  oldValue={getConfigContent(selectedVersions.old)}
-                  newValue={getConfigContent(selectedVersions.new)}
-                  splitView={true}
-                  leftTitle={`${t('mcp.configVersions.version')} ${selectedVersions.old.version}`}
-                  rightTitle={`${t('mcp.configVersions.version')} ${selectedVersions.new.version}`}
-                  showDiffOnly={showDiffOnly}
-                  extraLinesSurroundingDiff={3}
-                  useDarkTheme={isDark}
-                  disableWordDiff={false}
-                  hideLineNumbers={false}
-                  styles={{
-                    variables: {
-                      dark: {
-                        diffViewerBackground: '#1e1e1e',
-                        diffViewerColor: '#d4d4d4',
-                        addedBackground: '#0d2a1e',
-                        addedColor: '#d4d4d4',
-                        removedBackground: '#2a0d0d',
-                        removedColor: '#d4d4d4',
-                        wordAddedBackground: '#0d2a1e',
-                        wordRemovedBackground: '#2a0d0d',
-                        codeFoldGutterBackground: '#1e1e1e',
-                        codeFoldBackground: '#1e1e1e',
-                        codeFoldContentColor: '#d4d4d4',
-                        gutterBackground: '#1e1e1e',
-                        gutterColor: '#858585',
-                        addedGutterBackground: '#0d2a1e',
-                        removedGutterBackground: '#2a0d0d',
-                        gutterBackgroundDark: '#1e1e1e',
-                        highlightBackground: '#1e1e1e',
-                        highlightGutterBackground: '#1e1e1e',
-                      },
-                      light: {
-                        diffViewerBackground: '#ffffff',
-                        diffViewerColor: '#212529',
-                        addedBackground: '#e6ffed',
-                        addedColor: '#24292e',
-                        removedBackground: '#ffeef0',
-                        removedColor: '#24292e',
-                        wordAddedBackground: '#acf2bd',
-                        wordRemovedBackground: '#fdb8c0',
-                        codeFoldGutterBackground: '#f1f8ff',
-                        codeFoldBackground: '#f1f8ff',
-                        codeFoldContentColor: '#212529',
-                        gutterBackground: '#f1f8ff',
-                        gutterColor: '#212529',
-                        addedGutterBackground: '#e6ffed',
-                        removedGutterBackground: '#ffeef0',
-                        gutterBackgroundDark: '#f1f8ff',
-                        highlightBackground: '#f1f8ff',
-                        highlightGutterBackground: '#f1f8ff',
-                      },
-                    },
-                    codeFold: {
-                      backgroundColor: isDark ? '#1e1e1e' : '#f1f8ff',
-                      color: isDark ? '#d4d4d4' : '#212529',
-                    },
-                    titleBlock: {
-                      backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                      color: isDark ? '#d4d4d4' : '#212529',
-                      borderBottom: `1px solid ${isDark ? '#333' : '#e1e4e8'}`,
-                    },
-                    splitView: {
-                      borderRight: `1px solid ${isDark ? '#333' : '#e1e4e8'}`,
-                    },
-                    gutter: {
-                      borderRight: `1px solid ${isDark ? '#333' : '#e1e4e8'}`,
-                      minWidth: '40px',
-                    },
-                    contentText: {
-                      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-                      fontSize: '14px',
-                      lineHeight: '1.5',
-                    },
-                  }}
-                />
+                  <div className="table-wrap">
+                    <ReactDiffViewer
+                      oldValue={getConfigContent(selectedVersions.old)}
+                      newValue={getConfigContent(selectedVersions.new)}
+                      splitView={true}
+                      leftTitle={`${t('mcp.configVersions.version')} ${selectedVersions.old.version}`}
+                      rightTitle={`${t('mcp.configVersions.version')} ${selectedVersions.new.version}`}
+                      showDiffOnly={showDiffOnly}
+                      extraLinesSurroundingDiff={3}
+                      useDarkTheme={isDark}
+                      disableWordDiff={false}
+                      hideLineNumbers={false}
+                      styles={{
+                        variables: {
+                          dark: {
+                            diffViewerBackground: '#1a1a19',
+                            diffViewerColor: '#f0efec',
+                            addedBackground: '#0d2a1e',
+                            addedColor: '#f0efec',
+                            removedBackground: '#2a0d0d',
+                            removedColor: '#f0efec',
+                            wordAddedBackground: '#0d2a1e',
+                            wordRemovedBackground: '#2a0d0d',
+                            codeFoldGutterBackground: '#242423',
+                            codeFoldBackground: '#242423',
+                            codeFoldContentColor: '#c3c2b7',
+                            gutterBackground: '#242423',
+                            gutterColor: '#9a9890',
+                            addedGutterBackground: '#0d2a1e',
+                            removedGutterBackground: '#2a0d0d',
+                            gutterBackgroundDark: '#242423',
+                            highlightBackground: '#242423',
+                            highlightGutterBackground: '#242423',
+                          },
+                          light: {
+                            diffViewerBackground: '#fcfcfb',
+                            diffViewerColor: '#0b0b0b',
+                            addedBackground: '#e6ffed',
+                            addedColor: '#0b0b0b',
+                            removedBackground: '#ffeef0',
+                            removedColor: '#0b0b0b',
+                            wordAddedBackground: '#acf2bd',
+                            wordRemovedBackground: '#fdb8c0',
+                            codeFoldGutterBackground: '#f0efec',
+                            codeFoldBackground: '#f0efec',
+                            codeFoldContentColor: '#52514e',
+                            gutterBackground: '#f0efec',
+                            gutterColor: '#6e6d68',
+                            addedGutterBackground: '#e6ffed',
+                            removedGutterBackground: '#ffeef0',
+                            gutterBackgroundDark: '#f0efec',
+                            highlightBackground: '#f0efec',
+                            highlightGutterBackground: '#f0efec',
+                          },
+                        },
+                        contentText: {
+                          fontFamily: 'var(--mono)',
+                          fontSize: '13px',
+                          lineHeight: '1.5',
+                        },
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="dialog-actions">
+                <button type="button" className="primary" onClick={() => setCompareModalVisible(false)}>
+                  {t('common.close')}
+                </button>
               </div>
-            )}
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              size="sm"
-              color="primary"
-              onPress={() => setCompareModalVisible(false)}
-            >
-              {t('common.close')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

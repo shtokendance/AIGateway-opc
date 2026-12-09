@@ -1,26 +1,11 @@
-import {
-  Avatar,
-  Button,
-  Dropdown,
-  DropdownItem,
-  DropdownMenu,
-  DropdownTrigger,
-  Link as HeroLink,
-  Navbar,
-  NavbarContent,
-  NavbarItem,
-  Tooltip
-} from "@heroui/react";
-import React, {useEffect, useState} from 'react';
-import {useTranslation} from 'react-i18next';
-import {Link, useLocation, useNavigate} from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import {ChangePasswordDialog} from '@/components/ChangePasswordDialog';
-import {LanguageSwitcher} from '@/components/LanguageSwitcher';
+import { ChangePasswordDialog } from '@/components/ChangePasswordDialog';
 import LocalIcon from '@/components/LocalIcon';
-import {WechatQRCode} from '@/components/WechatQRCode';
-import {getCurrentUser} from '@/services/api';
-import {toast} from '@/utils/toast';
+import { getCurrentUser } from '@/services/api';
+import { toast } from '@/utils/toast';
 
 import logoImg from '/logo.png';
 
@@ -31,24 +16,33 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { t } = useTranslation();
-  const [isCollapsed, setIsCollapsed] = React.useState(false);
-  const [isDark, setIsDark] = React.useState(() => {
-    const savedTheme = window.localStorage.getItem('theme');
-    return savedTheme === 'dark';
-  });
+  const { i18n, t } = useTranslation();
+  const [isDark, setIsDark] = React.useState(() => window.localStorage.getItem('theme') === 'dark');
   const [isChangePasswordOpen, setIsChangePasswordOpen] = React.useState(false);
-  const [isWechatQRCodeOpen, setIsWechatQRCodeOpen] = React.useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [userInfo, setUserInfo] = useState<{ username: string; role: string } | null>(null);
+  const footRef = useRef<HTMLDivElement>(null);
 
-  // Initialize theme on mount
   React.useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+    document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (footRef.current && !footRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const fetchUserInfo = async () => {
@@ -105,251 +99,124 @@ export function Layout({ children }: LayoutProps) {
   ];
 
   const handleLogout = () => {
+    setIsMenuOpen(false);
     window.localStorage.removeItem('token');
     navigate('/login');
   };
 
   const toggleTheme = () => {
-    setIsDark(!isDark);
-    document.documentElement.classList.toggle('dark');
-    window.localStorage.setItem('theme', !isDark ? 'dark' : 'light');
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    window.localStorage.setItem('theme', nextDark ? 'dark' : 'light');
   };
 
+  const toggleLanguage = () => {
+    const nextLang = i18n.language?.startsWith('zh') ? 'en' : 'zh';
+    i18n.changeLanguage(nextLang);
+    window.localStorage.setItem('i18nextLng', nextLang);
+  };
+
+  const isRouteActive = (path: string) => {
+    if (path === '/gateway') {
+      return location.pathname === '/' || location.pathname.startsWith('/gateway');
+    }
+    return location.pathname.startsWith(path);
+  };
+
+  const displayName = userInfo?.username || 'User';
+  const displayInitial = displayName.charAt(0).toUpperCase();
+
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      {/* Top Navigation Bar */}
-      <Navbar
-        className="bg-card border-b border-border shadow-sm"
-        maxWidth="full"
-        height="4rem"
-      >
-        <NavbarContent className={`transition-all duration-300 ${isCollapsed ? 'ml-20' : 'ml-56'}`}>
-          <NavbarItem>
-            <Button
-              isIconOnly
-              variant="light"
-              onPress={() => setIsCollapsed(!isCollapsed)}
-              aria-label={t('common.toggle_sidebar')}
-            >
-              <LocalIcon icon={isCollapsed ? "lucide:chevron-right" : "lucide:chevron-left"} />
-            </Button>
-          </NavbarItem>
-        </NavbarContent>
-        <NavbarContent justify="end" className="gap-4">
-          <NavbarItem>
-            <LanguageSwitcher />
-          </NavbarItem>
-          <NavbarItem>
-            <Tooltip content={t('common.join_wechat')}>
-              <Button
-                variant="light"
-                isIconOnly
-                onPress={() => setIsWechatQRCodeOpen(true)}
-              >
-                <LocalIcon icon="mdi:wechat" className="text-2xl" />
-              </Button>
-            </Tooltip>
-          </NavbarItem>
-          <NavbarItem>
-            <Tooltip content={t('common.join_discord')}>
-              <Button
-                as={HeroLink}
-                href="https://discord.gg/udf69cT9TY"
-                target="_blank"
-                variant="light"
-                isIconOnly
-              >
-                <LocalIcon icon="ic:baseline-discord" className="text-2xl" />
-              </Button>
-            </Tooltip>
-          </NavbarItem>
-          <NavbarItem>
-            <Tooltip content={t('common.view_github')}>
-              <Button
-                as={HeroLink}
-                href="https://github.com/amoylab/unla"
-                target="_blank"
-                variant="light"
-                isIconOnly
-              >
-                <LocalIcon icon="mdi:github" className="text-2xl" />
-              </Button>
-            </Tooltip>
-          </NavbarItem>
-          <NavbarItem>
-            <Tooltip content={t('common.view_docs')}>
-              <Button
-                as={HeroLink}
-                href="https://docs.unla.amoylab.com/"
-                target="_blank"
-                variant="light"
-                isIconOnly
-              >
-                <LocalIcon icon="mdi:book-open-page-variant" className="text-2xl" />
-              </Button>
-            </Tooltip>
-          </NavbarItem>
-          <NavbarItem>
-            <Tooltip content={t('common.switch_theme', { theme: isDark ? t('common.light') : t('common.dark') })}>
-              <Button
-                variant="light"
-                isIconOnly
-                onPress={toggleTheme}
-              >
-                <LocalIcon icon={isDark ? "lucide:sun" : "lucide:moon"}
-                  className="text-2xl"
-                />
-              </Button>
-            </Tooltip>
-          </NavbarItem>
-        </NavbarContent>
-      </Navbar>
-
-      <div className="flex h-[calc(100vh-4rem)]">
-        {/* Sidebar */}
-        <div
-          className={`h-screen bg-card text-foreground flex flex-col fixed left-0 top-0 z-40 transition-all duration-300 border-r border-border shadow-lg ${
-            isCollapsed ? "w-20" : "w-56"
-          }`}
-        >
-          <div className="flex items-center justify-center p-4 border-b border-border h-16">
-            {isCollapsed ? (
-              <img src={logoImg} alt="MCP Logo" className="w-8 h-8" />
-            ) : (
-              <div className="flex items-center gap-2">
-                <img src={logoImg} alt="MCP Logo" className="w-6 h-6" />
-                <span className="text-xl font-bold">Unla</span>
-                <span className="text-xs text-muted-foreground ml-1">
-                  {window.RUNTIME_CONFIG?.version || 'dev'}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <nav className="flex-1 overflow-y-auto p-2">
-            {menuGroups.map((group, groupIndex) => (
-              <div key={group.key} className={groupIndex > 0 ? "mt-6" : ""}>
-                {!isCollapsed && (
-                  <div className="px-4 py-2 mb-2">
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {group.label}
-                    </span>
-                  </div>
-                )}
-                {isCollapsed && groupIndex > 0 && (
-                  <div className="mx-2 mb-2 border-t border-border"></div>
-                )}
-                {group.items.map((item) => (
-                  isCollapsed ? (
-                    <Tooltip
-                      key={item.path}
-                      content={item.label}
-                      placement="right"
-                    >
-                      <Link
-                        to={item.path}
-                        className={`flex items-center w-full px-4 py-2 rounded-lg mb-1 ${
-                          (item.path === "/"
-                            ? location.pathname === "/"
-                            : location.pathname.startsWith(item.path))
-                            ? 'bg-primary/10 text-primary'
-                            : 'hover:bg-accent text-foreground'
-                        }`}
-                      >
-                        <LocalIcon icon={item.icon} width={24} height={24} />
-                      </Link>
-                    </Tooltip>
-                  ) : (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      className={`flex items-center w-full px-4 py-2 rounded-lg mb-1 ${
-                        (item.path === "/"
-                          ? location.pathname === "/"
-                          : location.pathname.startsWith(item.path))
-                          ? 'bg-primary/10 text-primary'
-                          : 'hover:bg-accent text-foreground'
-                      }`}
-                    >
-                      <LocalIcon icon={item.icon} width={20} height={20} className="mr-3" />
-                      <span>{item.label}</span>
-                    </Link>
-                  )
-                ))}
-              </div>
-            ))}
-          </nav>
-
-          {/* User Profile Section */}
-          <div className="p-4 border-t border-border">
-            <Dropdown placement="top-end">
-              <DropdownTrigger>
-                {isCollapsed ? (
-                  <Button
-                    isIconOnly
-                    variant="light"
-                    className="w-full"
-                  >
-                    <Avatar
-                      size="sm"
-                      name={userInfo?.username || 'User'}
-                      className="bg-primary/10"
-                    />
-                  </Button>
-                ) : (
-                  <Button
-                    variant="light"
-                    className="w-full flex items-center justify-start gap-2"
-                  >
-                    <Avatar
-                      size="sm"
-                      name={userInfo?.username || 'User'}
-                      className="bg-primary/10"
-                    />
-                    <div className="flex flex-col items-start">
-                      <span className="text-sm font-medium">{userInfo?.username || 'User'}</span>
-                      <span className="text-xs text-muted-foreground">{userInfo?.role || 'User'}</span>
-                    </div>
-                  </Button>
-                )}
-              </DropdownTrigger>
-              <DropdownMenu aria-label="User menu">
-                <DropdownItem
-                  key="change-password"
-                  startContent={<LocalIcon icon="lucide:key" />}
-                  onPress={() => setIsChangePasswordOpen(true)}
-                >
-                  {t('auth.change_password')}
-                </DropdownItem>
-                <DropdownItem
-                  key="logout"
-                  startContent={<LocalIcon icon="lucide:log-out" />}
-                  onPress={handleLogout}
-                  className="text-danger"
-                >
-                  {t('auth.logout')}
-                </DropdownItem>
-              </DropdownMenu>
-            </Dropdown>
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <img src={logoImg} alt="" />
+          <div>
+            <div>bl-mcp-gateway</div>
+            <small>{window.RUNTIME_CONFIG?.version || 'dev'}</small>
           </div>
         </div>
 
-        {/* Main Content */}
-        <div className={`flex-1 transition-all duration-300 ${isCollapsed ? 'ml-20' : 'ml-56'} h-full overflow-hidden`}>
-          <div className="p-6 h-full overflow-y-auto">
-            {children}
-          </div>
+        <nav className="nav" aria-label="Primary">
+          {menuGroups.map((group) => (
+            <React.Fragment key={group.key}>
+              <div className="nav-section">{group.label}</div>
+              {group.items.map((item) => {
+                const active = isRouteActive(item.path);
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <LocalIcon icon={item.icon} width={18} height={18} />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </React.Fragment>
+          ))}
+        </nav>
+
+        <div className="sidebar-foot" ref={footRef}>
+          {isMenuOpen && (
+            <div className="foot-popover" role="menu">
+              <div className="popover-head">
+                <strong>{displayName}</strong>
+                <span className="chip accent" style={{ fontSize: '11px' }}>{userInfo?.role || 'user'}</span>
+              </div>
+              <button type="button" role="menuitem" onClick={toggleTheme}>
+                <LocalIcon icon={isDark ? 'lucide:sun' : 'lucide:moon'} width={15} height={15} />
+                <span style={{ flex: 1, textAlign: 'left' }}>{isDark ? t('common.light') : t('common.dark')}</span>
+              </button>
+              <button type="button" role="menuitem" onClick={toggleLanguage}>
+                <LocalIcon icon="lucide:languages" width={15} height={15} />
+                <span style={{ flex: 1, textAlign: 'left' }}>{i18n.language?.startsWith('zh') ? 'English' : '中文'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setIsChangePasswordOpen(true);
+                }}
+              >
+                <LocalIcon icon="lucide:key" width={15} height={15} />
+                <span>{t('auth.change_password')}</span>
+              </button>
+              <div className="menu-sep" />
+              <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
+                <LocalIcon icon="lucide:log-out" width={15} height={15} />
+                <span>{t('auth.logout')}</span>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="user-trigger"
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen((prev) => !prev)}
+          >
+            <span className="user-avatar">{displayInitial}</span>
+            <span className="user-meta">
+              <strong>{displayName}</strong>
+              <small>{userInfo?.role || 'user'}</small>
+            </span>
+            <LocalIcon icon="lucide:chevrons-up-down" width={14} height={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+          </button>
         </div>
-      </div>
+      </aside>
+
+      <main id="main">
+        {children}
+      </main>
 
       <ChangePasswordDialog
         isOpen={isChangePasswordOpen}
         onOpenChange={() => setIsChangePasswordOpen(false)}
-      />
-
-      <WechatQRCode
-        isOpen={isWechatQRCodeOpen}
-        onOpenChange={() => setIsWechatQRCodeOpen(false)}
       />
     </div>
   );

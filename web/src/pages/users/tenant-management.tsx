@@ -1,44 +1,10 @@
-import {
-  Table,
-  TableHeader,
-  TableColumn,
-  TableBody,
-  TableRow,
-  TableCell,
-  Button,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  useDisclosure,
-  Input,
-  Switch,
-  Textarea,
-  Modal,
-} from '@heroui/react';
 import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LocalIcon from '@/components/LocalIcon';
 import { getTenants, createTenant, updateTenant, deleteTenant } from '@/services/api';
-import {Tenant, CreateTenantForm, UpdateTenantForm} from '@/types/user';
+import { Tenant, CreateTenantForm, UpdateTenantForm } from '@/types/user';
 import { toast } from '@/utils/toast';
-
-function EyeToggleIcon({ visible }: { visible: boolean }) {
-  return visible ? (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-      <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-      <line x1="2" y1="2" x2="22" y2="22" />
-    </svg>
-  ) : (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
 
 export function TenantManagement() {
   const { t } = useTranslation();
@@ -46,6 +12,10 @@ export function TenantManagement() {
   const [loading, setLoading] = useState(true);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [tenantToDelete, setTenantToDelete] = useState<string>('');
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isUpdateOpen, setIsUpdateOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+
   const [createForm, setCreateForm] = useState<CreateTenantForm>({
     name: '',
     prefix: '',
@@ -96,22 +66,6 @@ export function TenantManagement() {
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   };
 
-  const {
-    isOpen: isCreateOpen,
-    onOpen: onCreateOpen,
-    onClose: onCreateClose,
-  } = useDisclosure();
-  const {
-    isOpen: isUpdateOpen,
-    onOpen: onUpdateOpen,
-    onClose: onUpdateClose,
-  } = useDisclosure();
-  const {
-    isOpen: isDeleteOpen,
-    onOpen: onDeleteOpen,
-    onClose: onDeleteClose,
-  } = useDisclosure();
-
   const fetchTenants = useCallback(async () => {
     try {
       const data = await getTenants();
@@ -127,10 +81,11 @@ export function TenantManagement() {
     fetchTenants();
   }, [fetchTenants]);
 
-  const handleCreate = async () => {
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
     try {
       await createTenant(createForm);
-      onCreateClose();
+      setIsCreateOpen(false);
       fetchTenants();
       setCreateForm({ name: '', prefix: '', description: '', jwtSecretKey: '' });
       setShowCreateSecret(true);
@@ -139,7 +94,8 @@ export function TenantManagement() {
     }
   };
 
-  const handleUpdate = async () => {
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!selectedTenant) return;
     try {
       const payload: UpdateTenantForm = {
@@ -160,7 +116,7 @@ export function TenantManagement() {
         }
       }
       await updateTenant(payload);
-      onUpdateClose();
+      setIsUpdateOpen(false);
       fetchTenants();
       setSelectedTenant(null);
       setUpdateForm({ name: '' });
@@ -173,13 +129,13 @@ export function TenantManagement() {
 
   const openDeleteConfirm = (name: string) => {
     setTenantToDelete(name);
-    onDeleteOpen();
+    setIsDeleteOpen(true);
   };
 
   const handleDelete = async () => {
     try {
       await deleteTenant(tenantToDelete);
-      onDeleteClose();
+      setIsDeleteOpen(false);
       fetchTenants();
     } catch {
       // Error already handled in the API function
@@ -197,7 +153,7 @@ export function TenantManagement() {
     });
     setShowUpdateSecret(true);
     setClearUpdateSecret(false);
-    onUpdateOpen();
+    setIsUpdateOpen(true);
   };
 
   const handleToggleStatus = async (tenant: Tenant) => {
@@ -212,369 +168,319 @@ export function TenantManagement() {
     }
   };
 
+  const formatPrefix = (val: string) => {
+    if (val === '/') return val;
+    if (val && !val.startsWith('/') && val.trim() !== '') {
+      return `/${val}`;
+    }
+    return val;
+  };
+
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">{t('tenants.title')}</h1>
-        <Button
-          color="primary"
-          startContent={<LocalIcon icon="lucide:plus" />}
-          onPress={onCreateOpen}
-        >
-          {t('tenants.add')}
-        </Button>
+    <div>
+      <div className="page-head">
+        <h1>{t('tenants.title')}</h1>
+        <div className="row">
+          <button type="button" className="small" onClick={fetchTenants}>
+            <LocalIcon icon="lucide:refresh-cw" width={15} height={15} />
+            {t('common.refresh', 'Refresh')}
+          </button>
+          <button type="button" className="primary" onClick={() => setIsCreateOpen(true)}>
+            <LocalIcon icon="lucide:plus" width={16} height={16} />
+            {t('tenants.add')}
+          </button>
+        </div>
       </div>
 
-      <Table aria-label={t('tenants.title')}>
-        <TableHeader>
-          <TableColumn>{t('tenants.name')}</TableColumn>
-          <TableColumn>{t('tenants.prefix')}</TableColumn>
-          <TableColumn>{t('tenants.description')}</TableColumn>
-          <TableColumn>{t('tenants.jwt_auth')}</TableColumn>
-          <TableColumn>{t('tenants.status')}</TableColumn>
-          <TableColumn>{t('tenants.created_at')}</TableColumn>
-          <TableColumn>{t('tenants.actions')}</TableColumn>
-        </TableHeader>
-        <TableBody
-          loadingContent={<div>{t('common.loading')}</div>}
-          loadingState={loading ? 'loading' : 'idle'}
-        >
-          {tenants.map((tenant) => (
-            <TableRow key={tenant.id}>
-              <TableCell>{tenant.name}</TableCell>
-              <TableCell>{tenant.prefix}</TableCell>
-              <TableCell>
-                <div className="max-w-md truncate">
-                  {tenant.description || t('tenants.no_description')}
-                </div>
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`px-2 py-1 rounded-full text-xs ${
-                      tenant.hasJwtSecret
-                        ? 'bg-primary-100 text-primary-800'
-                        : 'bg-default-100 text-default-600'
-                    }`}
-                  >
-                    {tenant.hasJwtSecret ? t('tenants.jwt_enabled') : t('tenants.jwt_disabled')}
-                  </span>
-                  {tenant.hasJwtSecret && tenant.jwtSecretKey && (
-                    <button
-                      type="button"
-                      title={t('tenants.jwt_secret_copy')}
-                      className="p-1 rounded hover:bg-default-100 text-default-500 hover:text-primary transition-colors"
-                      onClick={() => copySecret(tenant.jwtSecretKey || '', `row-${tenant.id}`)}
-                    >
-                      <LocalIcon
-                        icon={copiedKey === `row-${tenant.id}` ? 'lucide:check' : 'lucide:copy'}
-                        width={14}
-                        height={14}
-                      />
-                    </button>
-                  )}
-                </div>
-              </TableCell>
-              <TableCell>
-                <span
-                  className={`px-2 py-1 rounded-full text-xs ${
-                    tenant.isActive
-                      ? 'bg-success-100 text-success-800'
-                      : 'bg-danger-100 text-danger-800'
-                  }`}
-                >
-                  {tenant.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}
-                </span>
-              </TableCell>
-              <TableCell>
-                {new Date(tenant.createdAt).toLocaleString()}
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      size="sm"
-                      isSelected={tenant.isActive}
-                      onValueChange={() => handleToggleStatus(tenant)}
-                    />
-                    <span className="text-sm text-gray-600">
+      {loading ? (
+        <p className="placeholder">{t('common.loading')}</p>
+      ) : tenants.length === 0 ? (
+        <div className="empty">{t('common.no_data', 'No tenants')}</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('tenants.name')}</th>
+                <th>{t('tenants.prefix')}</th>
+                <th>{t('tenants.description')}</th>
+                <th>{t('tenants.jwt_auth')}</th>
+                <th>{t('tenants.status')}</th>
+                <th>{t('tenants.created_at')}</th>
+                <th className="actions">{t('tenants.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tenants.map((tenant) => (
+                <tr key={tenant.id}>
+                  <td><strong>{tenant.name}</strong></td>
+                  <td><code>{tenant.prefix}</code></td>
+                  <td>{tenant.description || <span style={{ color: 'var(--muted)' }}>{t('tenants.no_description')}</span>}</td>
+                  <td>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <span className={`status ${tenant.hasJwtSecret ? 'good' : ''}`}>
+                        {tenant.hasJwtSecret ? t('tenants.jwt_enabled') : t('tenants.jwt_disabled')}
+                      </span>
+                      {tenant.hasJwtSecret && tenant.jwtSecretKey && (
+                        <button
+                          type="button"
+                          className="small ghost icon"
+                          title={t('tenants.jwt_secret_copy')}
+                          onClick={() => copySecret(tenant.jwtSecretKey || '', `row-${tenant.id}`)}
+                        >
+                          <LocalIcon
+                            icon={copiedKey === `row-${tenant.id}` ? 'lucide:check' : 'lucide:copy'}
+                            width={14}
+                            height={14}
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`status ${tenant.isActive ? 'good' : 'critical'}`}>
                       {tenant.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}
                     </span>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="light"
-                      onPress={() => handleEdit(tenant)}
-                    >
-                      {t('tenants.edit')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      color="danger"
-                      variant="light"
-                      onPress={() => openDeleteConfirm(tenant.name)}
-                    >
-                      {t('tenants.delete')}
-                    </Button>
-                  </div>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+                  </td>
+                  <td className="nowrap">{new Date(tenant.createdAt).toLocaleString()}</td>
+                  <td className="actions">
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button type="button" className="small" onClick={() => handleToggleStatus(tenant)}>
+                        {tenant.isActive ? t('tenants.status_disabled') : t('tenants.status_enabled')}
+                      </button>
+                      <button type="button" className="small" onClick={() => handleEdit(tenant)}>
+                        {t('tenants.edit')}
+                      </button>
+                      <button type="button" className="small danger" onClick={() => openDeleteConfirm(tenant.name)}>
+                        {t('tenants.delete')}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-      {/* Create Tenant Modal */}
-      <Modal isOpen={isCreateOpen} onClose={onCreateClose}>
-        <ModalContent>
-          <ModalHeader>{t('tenants.add')}</ModalHeader>
-          <ModalBody>
-            <div className="flex flex-col gap-4">
-              <Input
-                label={t('tenants.name')}
-                placeholder={t('tenants.name_placeholder')}
-                value={createForm.name}
-                onChange={(e) =>
-                  setCreateForm({ ...createForm, name: e.target.value })
-                }
-              />
-              <Input
-                label={t('tenants.prefix')}
-                placeholder={t('tenants.prefix_placeholder')}
-                value={createForm.prefix}
-                onChange={(e) => {
-                  let prefix = e.target.value;
-                  if (prefix === '/') {
-                    setCreateForm({ ...createForm, prefix });
-                    return;
-                  }
-                  if (prefix && !prefix.startsWith('/') && prefix.trim() !== '') {
-                    prefix = `/${prefix}`;
-                  }
-                  setCreateForm({ ...createForm, prefix });
-                }}
-              />
-              <Textarea
-                label={t('tenants.description')}
-                value={createForm.description}
-                onChange={(e) =>
-                  setCreateForm({ ...createForm, description: e.target.value })
-                }
-              />
-              <div className="flex flex-col gap-2">
-                <div className="flex items-end gap-2">
-                  <Input
-                    className="flex-1"
-                    type={showCreateSecret ? 'text' : 'password'}
-                    label={t('tenants.jwt_secret_key')}
-                    placeholder={t('tenants.jwt_secret_placeholder')}
-                    value={createForm.jwtSecretKey || ''}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, jwtSecretKey: e.target.value })
-                    }
-                    endContent={
-                      <div className="flex items-center gap-1.5">
-                        {createForm.jwtSecretKey && (
-                          <button
-                            type="button"
-                            title={t('tenants.jwt_secret_copy')}
-                            className="focus:outline-none text-default-400 hover:text-primary"
-                            onClick={() => copySecret(createForm.jwtSecretKey || '', 'create')}
-                          >
-                            <LocalIcon
-                              icon={copiedKey === 'create' ? 'lucide:check' : 'lucide:copy'}
-                              width={16}
-                              height={16}
-                            />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="focus:outline-none text-default-400 hover:text-default-700"
-                          onClick={() => setShowCreateSecret(!showCreateSecret)}
-                        >
-                          <EyeToggleIcon visible={showCreateSecret} />
-                        </button>
-                      </div>
-                    }
+      {/* Create Tenant Dialog */}
+      {isCreateOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsCreateOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <form onSubmit={handleCreate}>
+              <h2>{t('tenants.add')}</h2>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{t('tenants.name')}</span>
+                  <input
+                    type="text"
+                    required
+                    placeholder={t('tenants.name_placeholder')}
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
                   />
-                  <Button
-                    size="md"
-                    variant="flat"
-                    color="primary"
-                    onPress={() => {
-                      setCreateForm({ ...createForm, jwtSecretKey: generateRandomSecret() });
-                      setShowCreateSecret(true);
-                    }}
-                  >
-                    {t('tenants.jwt_secret_generate')}
-                  </Button>
-                </div>
-                <p className="text-xs text-default-500">{t('tenants.jwt_secret_hint')}</p>
-              </div>
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onCreateClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button color="primary" onPress={handleCreate}>
-              {t('tenants.add')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-
-      {/* Update Tenant Modal */}
-      <Modal isOpen={isUpdateOpen} onClose={onUpdateClose}>
-        <ModalContent>
-          <ModalHeader>{t('tenants.edit')}</ModalHeader>
-          <ModalBody>
-            <div className="flex flex-col gap-4">
-              <Input
-                label={t('tenants.name')}
-                value={updateForm.name}
-                isReadOnly
-              />
-              <Input
-                label={t('tenants.prefix')}
-                placeholder={t('tenants.prefix_placeholder')}
-                value={updateForm.prefix}
-                onChange={(e) => {
-                  let prefix = e.target.value;
-                  if (prefix === '/') {
-                    setUpdateForm({ ...updateForm, prefix });
-                    return;
-                  }
-                  if (prefix && !prefix.startsWith('/') && prefix.trim() !== '') {
-                    prefix = `/${prefix}`;
-                  }
-                  setUpdateForm({ ...updateForm, prefix });
-                }}
-              />
-              <Textarea
-                label={t('tenants.description')}
-                value={updateForm.description}
-                onChange={(e) =>
-                  setUpdateForm({ ...updateForm, description: e.target.value })
-                }
-              />
-              <div className="flex flex-col gap-2">
-                <div className="flex items-end gap-2">
-                  <Input
-                    className="flex-1"
-                    type={showUpdateSecret ? 'text' : 'password'}
-                    label={t('tenants.jwt_secret_key')}
-                    placeholder={
-                      selectedTenant?.hasJwtSecret
-                        ? t('tenants.jwt_secret_edit_placeholder')
-                        : t('tenants.jwt_secret_placeholder')
-                    }
-                    isDisabled={clearUpdateSecret}
-                    value={updateForm.jwtSecretKey || ''}
-                    onChange={(e) =>
-                      setUpdateForm({ ...updateForm, jwtSecretKey: e.target.value })
-                    }
-                    endContent={
-                      <div className="flex items-center gap-1.5">
-                        {updateForm.jwtSecretKey && !clearUpdateSecret && (
-                          <button
-                            type="button"
-                            title={t('tenants.jwt_secret_copy')}
-                            className="focus:outline-none text-default-400 hover:text-primary"
-                            onClick={() => copySecret(updateForm.jwtSecretKey || '', 'update')}
-                          >
-                            <LocalIcon
-                              icon={copiedKey === 'update' ? 'lucide:check' : 'lucide:copy'}
-                              width={16}
-                              height={16}
-                            />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="focus:outline-none text-default-400 hover:text-default-700"
-                          onClick={() => setShowUpdateSecret(!showUpdateSecret)}
-                        >
-                          <EyeToggleIcon visible={showUpdateSecret} />
-                        </button>
-                      </div>
-                    }
+                </label>
+                <label className="field">
+                  <span>{t('tenants.prefix')}</span>
+                  <input
+                    type="text"
+                    required
+                    placeholder={t('tenants.prefix_placeholder')}
+                    value={createForm.prefix}
+                    onChange={(e) => setCreateForm({ ...createForm, prefix: formatPrefix(e.target.value) })}
                   />
-                  <Button
-                    size="md"
-                    variant="flat"
-                    color="primary"
-                    isDisabled={clearUpdateSecret}
-                    onPress={() => {
-                      setUpdateForm({ ...updateForm, jwtSecretKey: generateRandomSecret() });
-                      setShowUpdateSecret(true);
-                    }}
-                  >
-                    {t('tenants.jwt_secret_generate')}
-                  </Button>
-                </div>
-                {selectedTenant?.hasJwtSecret && (
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      size="sm"
-                      color="danger"
-                      isSelected={clearUpdateSecret}
-                      onValueChange={(checked) => {
-                        setClearUpdateSecret(checked);
-                        if (checked) {
-                          setUpdateForm({ ...updateForm, jwtSecretKey: '' });
-                        }
-                      }}
+                </label>
+                <label className="field wide">
+                  <span>{t('tenants.description')}</span>
+                  <textarea
+                    value={createForm.description}
+                    onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                  />
+                </label>
+                <div className="field wide">
+                  <span>{t('tenants.jwt_secret_key')}</span>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <input
+                      type={showCreateSecret ? 'text' : 'password'}
+                      placeholder={t('tenants.jwt_secret_placeholder')}
+                      value={createForm.jwtSecretKey || ''}
+                      onChange={(e) => setCreateForm({ ...createForm, jwtSecretKey: e.target.value })}
                     />
-                    <span className="text-xs text-danger">{t('tenants.jwt_secret_clear')}</span>
+                    {createForm.jwtSecretKey && (
+                      <button
+                        type="button"
+                        className="small icon"
+                        title={t('tenants.jwt_secret_copy')}
+                        onClick={() => copySecret(createForm.jwtSecretKey || '', 'create')}
+                      >
+                        <LocalIcon icon={copiedKey === 'create' ? 'lucide:check' : 'lucide:copy'} width={15} height={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="small icon"
+                      onClick={() => setShowCreateSecret(!showCreateSecret)}
+                    >
+                      <LocalIcon icon={showCreateSecret ? 'lucide:eye-off' : 'lucide:eye'} width={15} height={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="small"
+                      onClick={() => {
+                        setCreateForm({ ...createForm, jwtSecretKey: generateRandomSecret() });
+                        setShowCreateSecret(true);
+                      }}
+                    >
+                      {t('tenants.jwt_secret_generate')}
+                    </button>
                   </div>
-                )}
-                <p className="text-xs text-default-500">{t('tenants.jwt_secret_hint')}</p>
+                  <span className="help">{t('tenants.jwt_secret_hint')}</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  isSelected={updateForm.isActive}
-                  onValueChange={(selected) =>
-                    setUpdateForm({ ...updateForm, isActive: selected })
-                  }
-                />
-                <span>
-                  {updateForm.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}
-                </span>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsCreateOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="submit" className="primary">
+                  {t('tenants.add')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Update Tenant Dialog */}
+      {isUpdateOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsUpdateOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <form onSubmit={handleUpdate}>
+              <h2>{t('tenants.edit')}</h2>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{t('tenants.name')}</span>
+                  <input type="text" value={updateForm.name} readOnly />
+                </label>
+                <label className="field">
+                  <span>{t('tenants.prefix')}</span>
+                  <input
+                    type="text"
+                    placeholder={t('tenants.prefix_placeholder')}
+                    value={updateForm.prefix || ''}
+                    onChange={(e) => setUpdateForm({ ...updateForm, prefix: formatPrefix(e.target.value) })}
+                  />
+                </label>
+                <label className="field wide">
+                  <span>{t('tenants.description')}</span>
+                  <textarea
+                    value={updateForm.description || ''}
+                    onChange={(e) => setUpdateForm({ ...updateForm, description: e.target.value })}
+                  />
+                </label>
+                <div className="field wide">
+                  <span>{t('tenants.jwt_secret_key')}</span>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <input
+                      type={showUpdateSecret ? 'text' : 'password'}
+                      disabled={clearUpdateSecret}
+                      placeholder={
+                        selectedTenant?.hasJwtSecret
+                          ? t('tenants.jwt_secret_edit_placeholder')
+                          : t('tenants.jwt_secret_placeholder')
+                      }
+                      value={updateForm.jwtSecretKey || ''}
+                      onChange={(e) => setUpdateForm({ ...updateForm, jwtSecretKey: e.target.value })}
+                    />
+                    {updateForm.jwtSecretKey && !clearUpdateSecret && (
+                      <button
+                        type="button"
+                        className="small icon"
+                        title={t('tenants.jwt_secret_copy')}
+                        onClick={() => copySecret(updateForm.jwtSecretKey || '', 'update')}
+                      >
+                        <LocalIcon icon={copiedKey === 'update' ? 'lucide:check' : 'lucide:copy'} width={15} height={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="small icon"
+                      onClick={() => setShowUpdateSecret(!showUpdateSecret)}
+                    >
+                      <LocalIcon icon={showUpdateSecret ? 'lucide:eye-off' : 'lucide:eye'} width={15} height={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="small"
+                      disabled={clearUpdateSecret}
+                      onClick={() => {
+                        setUpdateForm({ ...updateForm, jwtSecretKey: generateRandomSecret() });
+                        setShowUpdateSecret(true);
+                      }}
+                    >
+                      {t('tenants.jwt_secret_generate')}
+                    </button>
+                  </div>
+                  {selectedTenant?.hasJwtSecret && (
+                    <label className="check" style={{ marginTop: '4px', color: 'var(--critical-ink)' }}>
+                      <input
+                        type="checkbox"
+                        checked={clearUpdateSecret}
+                        onChange={(e) => {
+                          setClearUpdateSecret(e.target.checked);
+                          if (e.target.checked) {
+                            setUpdateForm({ ...updateForm, jwtSecretKey: '' });
+                          }
+                        }}
+                      />
+                      <span>{t('tenants.jwt_secret_clear')}</span>
+                    </label>
+                  )}
+                  <span className="help">{t('tenants.jwt_secret_hint')}</span>
+                </div>
+                <div className="field wide">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(updateForm.isActive)}
+                      onChange={(e) => setUpdateForm({ ...updateForm, isActive: e.target.checked })}
+                    />
+                    <span>{updateForm.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}</span>
+                  </label>
+                </div>
+              </div>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsUpdateOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="submit" className="primary">
+                  {t('tenants.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {isDeleteOpen && (
+        <div className="h5i-backdrop" onClick={() => setIsDeleteOpen(false)}>
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <h2>{t('tenants.delete_title')}</h2>
+              <p>{t('tenants.confirm_delete')}</p>
+              <p><strong style={{ color: 'var(--critical-ink)' }}>{tenantToDelete}</strong></p>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setIsDeleteOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="danger solid" onClick={handleDelete}>
+                  {t('tenants.delete')}
+                </button>
               </div>
             </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onUpdateClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button color="primary" onPress={handleUpdate}>
-              {t('tenants.save')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-
-      {/* Delete Confirmation Modal */}
-      <Modal isOpen={isDeleteOpen} onClose={onDeleteClose}>
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">{t('tenants.delete_title')}</ModalHeader>
-          <ModalBody>
-            <p>{t('tenants.confirm_delete')}</p>
-            <p className="text-danger font-semibold">{tenantToDelete}</p>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={onDeleteClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button color="danger" onPress={handleDelete}>
-              {t('tenants.delete')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+          </div>
+        </div>
+      )}
     </div>
   );
-} 
+}

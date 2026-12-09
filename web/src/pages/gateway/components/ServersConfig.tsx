@@ -1,4 +1,3 @@
-import { Input, Button, Chip, Accordion, AccordionItem } from "@heroui/react";
 import { useTranslation } from 'react-i18next';
 
 import LocalIcon from '@/components/LocalIcon';
@@ -24,7 +23,6 @@ export function ServersConfig({
       [field]: value
     };
 
-    // If server name changed, update router references
     if (field === 'name' && oldName !== value && parsedConfig.routers) {
       const updatedRouters = parsedConfig.routers.map((router: RouterConfig) => {
         if (router.server === oldName) {
@@ -56,125 +54,165 @@ export function ServersConfig({
     });
   };
 
+  const addAllowedTool = (serverIndex: number, rawName: string) => {
+    const toolName = rawName.trim();
+    if (!toolName) return;
+    const server = servers[serverIndex];
+    if (!server) return;
+    if ((server.allowedTools || []).includes(toolName)) return;
+
+    const updatedServer: ServerConfig = {
+      ...server,
+      allowedTools: [...(server.allowedTools || []), toolName]
+    };
+    updateConfig({
+      servers: servers.map((s: ServerConfig, i: number) =>
+        i === serverIndex ? updatedServer : s
+      )
+    });
+  };
+
+  const removeAllowedTool = (serverIndex: number, toolIndex: number) => {
+    const server = servers[serverIndex];
+    if (!server) return;
+    const updated = [...(server.allowedTools || [])];
+    updated.splice(toolIndex, 1);
+    updateConfig({
+      servers: servers.map((s: ServerConfig, i: number) =>
+        i === serverIndex ? { ...s, allowedTools: updated } : s
+      )
+    });
+  };
+
   return (
-    <div className="space-y-4">
-      <Accordion variant="splitted">
-        {servers.map((server: ServerConfig, index: number) => (
-          <AccordionItem 
-            key={index} 
-            title={server.name || `Server ${index + 1}`}
-            subtitle={server.description}
-            startContent={
-              <LocalIcon icon="lucide:server" className="text-primary-500" />
-            }
-          >
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <Input
-                  label={t('gateway.server_name')}
-                  value={server.name || ""}
-                  onChange={(e) => updateServer(index, 'name', e.target.value)}
-                />
-                <Input
-                  label={t('gateway.service_version', 'Version')}
-                  value={server.version || ""}
-                  onChange={(e) => updateServer(index, 'version', e.target.value)}
-                />
-                <Input
-                  label={t('gateway.description')}
-                  value={server.description || ""}
-                  onChange={(e) => updateServer(index, 'description', e.target.value)}
-                />
+    <div className="stack">
+      {servers.map((server: ServerConfig, index: number) => {
+        const availableTools = (parsedConfig?.tools || [])
+          .filter((tool: { name?: string }) => tool.name && !(server.allowedTools || []).includes(tool.name));
+
+        return (
+          <section key={index} className="card">
+            <div className="card-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginRight: 'auto' }}>
+                <LocalIcon icon="lucide:server" width={16} height={16} />
+                <h3 style={{ margin: 0 }}>{server.name || `Server ${index + 1}`}</h3>
+                {server.version && <span className="chip">{server.version}</span>}
+              </div>
+              <button
+                type="button"
+                className="small danger"
+                onClick={() => removeServer(index)}
+              >
+                <LocalIcon icon="lucide:trash-2" width={14} height={14} />
+                {t('gateway.remove_server')}
+              </button>
+            </div>
+
+            <div className="stack" style={{ gap: '14px' }}>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{t('gateway.server_name')}</span>
+                  <input
+                    type="text"
+                    value={server.name || ""}
+                    onChange={(e) => updateServer(index, 'name', e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t('gateway.service_version', 'Version')}</span>
+                  <input
+                    type="text"
+                    value={server.version || ""}
+                    onChange={(e) => updateServer(index, 'version', e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t('gateway.description')}</span>
+                  <input
+                    type="text"
+                    value={server.description || ""}
+                    onChange={(e) => updateServer(index, 'description', e.target.value)}
+                  />
+                </label>
               </div>
 
-              <div className="bg-content1 p-4 rounded-medium border border-content2">
-                <div className="flex justify-between items-center mb-3">
-                  <h4 className="text-md font-medium">{t('gateway.allowed_tools')}</h4>
+              <div
+                style={{
+                  padding: '12px',
+                  borderRadius: '8px',
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                  {t('gateway.allowed_tools')} ({(server.allowedTools || []).length})
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {(server.allowedTools || []).map((tool: string, toolIndex: number) => (
-                    <Chip
-                      key={toolIndex}
-                      onClose={() => {
-                        const updated = [...(server.allowedTools || [])];
-                        updated.splice(toolIndex, 1);
-                        updateConfig({
-                          servers: servers.map((s: ServerConfig, i: number) =>
-                            i === index ? { ...s, allowedTools: updated } : s
-                          )
-                        });
-                      }}
-                    >
-                      {tool}
-                    </Chip>
-                  ))}
-                </div>
-                <div className="mt-2">
-                  <h4 className="text-sm font-medium mb-2">{t('gateway.add_tool')}</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {(parsedConfig?.tools || [])
-                      .filter((tool: { name?: string }) => tool.name && !(server.allowedTools || []).includes(tool.name))
-                      .map((tool: { name?: string }) => (
-                        <Button
+
+                {(server.allowedTools || []).length > 0 && (
+                  <div className="chips">
+                    {(server.allowedTools || []).map((tool: string, toolIndex: number) => (
+                      <span key={`${tool}-${toolIndex}`} className="chip good">
+                        <span>{tool}</span>
+                        <button
+                          type="button"
+                          className="ghost"
+                          style={{ minHeight: '16px', padding: '0 2px', fontSize: '12px', lineHeight: 1 }}
+                          aria-label={`Remove ${tool}`}
+                          onClick={() => removeAllowedTool(index, toolIndex)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--grid)' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink-2)' }}>
+                    {t('gateway.add_tool')}
+                  </div>
+
+                  {/* Quick-pick from defined tools */}
+                  {availableTools.length > 0 && (
+                    <div className="chips">
+                      {availableTools.map((tool: { name?: string }) => (
+                        <button
                           key={tool.name}
-                          size="sm"
-                          variant="flat"
-                          color="primary"
-                          className="min-w-0"
-                          onPress={() => {
-                            if (tool.name && !(server.allowedTools || []).includes(tool.name)) {
-                              const updatedServer: ServerConfig = {
-                                ...server,
-                                allowedTools: [...(server.allowedTools || []), tool.name]
-                              };
-                              updateConfig({
-                                servers: servers.map((s: ServerConfig, i: number) =>
-                                  i === index ? updatedServer : s
-                                )
-                              });
-                            }
-                          }}
+                          type="button"
+                          className="chip accent clickable"
+                          onClick={() => addAllowedTool(index, tool.name || '')}
                         >
                           + {tool.name || t('common.name')}
-                        </Button>
-                      ))
-                    }
-                    {(parsedConfig?.tools || []).length > 0 &&
-                     (parsedConfig?.tools || []).every((tool: { name?: string }) => tool.name && (server.allowedTools || []).includes(tool.name)) && (
-                      <span className="text-sm text-default-500">{t('gateway.tools_already_all_added')}</span>
-                    )}
-                    {(parsedConfig?.tools || []).length === 0 && (
-                      <span className="text-sm text-default-500">{t('gateway.tools_none_available')}</span>
-                    )}
-                  </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {(parsedConfig?.tools || []).length > 0 && availableTools.length === 0 && (
+                    <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                      {t('gateway.tools_already_all_added')}
+                    </span>
+                  )}
+                  {(parsedConfig?.tools || []).length === 0 && (
+                    <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                      {t('gateway.tools_none_available')}
+                    </span>
+                  )}
                 </div>
               </div>
-
-              <div className="flex justify-end">
-                <Button 
-                  color="danger" 
-                  variant="flat" 
-                  size="sm"
-                  startContent={<LocalIcon icon="lucide:trash-2" />}
-                  onPress={() => removeServer(index)}
-                >
-                  {t('gateway.remove_server')}
-                </Button>
-              </div>
             </div>
-          </AccordionItem>
-        ))}
-      </Accordion>
+          </section>
+        );
+      })}
 
-      <div className="flex justify-center">
-        <Button
-          color="primary"
-          variant="flat"
-          startContent={<LocalIcon icon="lucide:plus" />}
-          onPress={addServer}
-        >
+      <div>
+        <button type="button" className="small primary" onClick={addServer}>
+          <LocalIcon icon="lucide:plus" width={15} height={15} />
           {t('gateway.add_server')}
-        </Button>
+        </button>
       </div>
     </div>
   );

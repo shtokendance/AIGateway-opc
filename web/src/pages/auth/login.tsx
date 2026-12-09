@@ -1,4 +1,3 @@
-import { Button, Input, Card, CardBody, CardHeader, Divider } from "@heroui/react";
 import axios from 'axios';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import LocalIcon from '@/components/LocalIcon';
 import api from '@/services/api';
 import { toast } from '@/utils/toast';
+import logoImg from '/logo.png';
 
 interface OAuthProvider {
   enabled: boolean;
@@ -19,43 +19,40 @@ interface OAuthProviders {
 }
 
 export function LoginPage() {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [oauthProviders, setOAuthProviders] = useState<OAuthProviders>({});
+  const [isDark, setIsDark] = useState(() => window.localStorage.getItem('theme') === 'dark');
   const navigate = useNavigate();
 
   const handleOAuthCallback = useCallback(() => {
     const urlParams = new window.URLSearchParams(window.location.search);
     const oauth = urlParams.get('oauth');
-    
+
     if (oauth === 'success') {
-      // Extract token from URL fragment
       const fragment = window.location.hash.substring(1);
       const fragmentParams = new window.URLSearchParams(fragment);
       const token = fragmentParams.get('token');
       const userId = fragmentParams.get('user_id');
-      const username = fragmentParams.get('username');
+      const uname = fragmentParams.get('username');
       const role = fragmentParams.get('role');
-      
-      if (token && userId && username && role) {
-        // Store token and redirect
+
+      if (token && userId && uname && role) {
         window.localStorage.setItem('token', token);
         window.localStorage.removeItem('oauth_state');
-        
         toast.success(t('auth.login_success'));
         navigate('/', { replace: true });
       } else {
         toast.error(t('auth.oauth_login_failed'));
-        // Clean up URL
         window.history.replaceState({}, document.title, '/login');
       }
     } else if (oauth === 'error') {
-      // Handle OAuth error
       const message = urlParams.get('message') || 'unknown_error';
       window.localStorage.removeItem('oauth_state');
-      
+
       let errorMessage = t('auth.oauth_login_failed');
       switch (message) {
         case 'oauth_not_enabled':
@@ -79,32 +76,22 @@ export function LoginPage() {
         default:
           errorMessage = `OAuth error: ${message}`;
       }
-      
+
       toast.error(errorMessage);
-      // Clean up URL
       window.history.replaceState({}, document.title, '/login');
     }
   }, [t, navigate]);
 
   useEffect(() => {
-    // Initialize theme on login page
     const savedTheme = window.localStorage.getItem('theme');
-    if (savedTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+    document.documentElement.classList.toggle('dark', savedTheme === 'dark');
 
-    // Check if already logged in
     const token = window.localStorage.getItem('token');
     if (token) {
       navigate('/');
     }
 
-    // Check for OAuth callback success
     handleOAuthCallback();
-
-    // Load available OAuth providers
     loadOAuthProviders();
   }, [navigate, handleOAuthCallback]);
 
@@ -120,6 +107,7 @@ export function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setErrorMsg('');
 
     try {
       const response = await api.post('/auth/login', { username, password });
@@ -128,8 +116,10 @@ export function LoginPage() {
       navigate('/');
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.data?.error) {
+        setErrorMsg(error.response.data.error);
         toast.error(error.response.data.error);
       } else {
+        setErrorMsg(t('auth.login_failed'));
         toast.error(t('auth.login_failed'));
       }
     } finally {
@@ -140,14 +130,8 @@ export function LoginPage() {
   const handleOAuthLogin = async (provider: 'google' | 'github') => {
     try {
       const response = await api.get(`/auth/oauth/${provider}/login`);
-      const authUrl = response.data.auth_url;
-      const state = response.data.state;
-      
-      // Store state for validation
-      window.localStorage.setItem('oauth_state', state);
-      
-      // Redirect to OAuth provider
-      window.location.href = authUrl;
+      window.localStorage.setItem('oauth_state', response.data.state);
+      window.location.href = response.data.auth_url;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.data?.error) {
         toast.error(error.response.data.error);
@@ -157,99 +141,94 @@ export function LoginPage() {
     }
   };
 
+  const toggleTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    window.localStorage.setItem('theme', nextDark ? 'dark' : 'light');
+  };
+
+  const toggleLanguage = () => {
+    const nextLang = i18n.language?.startsWith('zh') ? 'en' : 'zh';
+    i18n.changeLanguage(nextLang);
+    window.localStorage.setItem('i18nextLng', nextLang);
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <Card className="w-full max-w-md">
-        <CardHeader className="flex flex-col gap-1.5 p-6">
-          <div className="flex items-center gap-2">
-            <LocalIcon icon="lucide:server" className="text-primary text-2xl" />
-            <h1 className="text-2xl font-bold">Unla - MCP Gateway</h1>
+    <div className="login">
+      <form className="card" onSubmit={handleLogin} aria-labelledby="login-title">
+        <div className="brand">
+          <img src={logoImg} alt="" />
+          <div>
+            <span id="login-title">bl-mcp-gateway</span>
+            <small>MCP Gateway Admin</small>
           </div>
-          <p className="text-default-500">
-            {t('auth.login_to_continue')}
-          </p>
-        </CardHeader>
-        <CardBody className="p-6">
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
-            <Input
-              label={t('auth.username')}
-              placeholder={t('auth.username_placeholder')}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              startContent={<LocalIcon icon="lucide:user" className="text-default-400" />}
-              required
-            />
-            <Input
-              label={t('auth.password')}
-              type="password"
-              placeholder={t('auth.password_placeholder')}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              startContent={<LocalIcon icon="lucide:lock" className="text-default-400" />}
-              required
-            />
-            <Button
-              type="submit"
-              color="primary"
-              isLoading={loading}
-              className="w-full"
-            >
-              {t('auth.login')}
-            </Button>
-          </form>
+        </div>
 
-          {/* OAuth Login Options */}
-          {(oauthProviders.google?.enabled || oauthProviders.github?.enabled) && (
-            <>
-              <div className="flex items-center gap-4 my-4">
-                <Divider className="flex-1" />
-                <span className="text-small text-default-400">
-                  {t('auth.or_continue_with')}
-                </span>
-                <Divider className="flex-1" />
-              </div>
+        <p>{t('auth.login_to_continue')}</p>
 
-              <div className="flex flex-col gap-3">
-                {oauthProviders.google?.enabled && (
-                  <Button
-                    variant="flat"
-                    className="group relative w-full h-12 bg-gradient-to-r from-white to-gray-50 hover:from-gray-50 hover:to-white dark:from-gray-800 dark:to-gray-750 dark:hover:from-gray-750 dark:hover:to-gray-800 border border-gray-200 dark:border-gray-600 shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
-                    startContent={
-                      <div className="relative z-10">
-                        <LocalIcon icon="simple-icons:google" className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />
-                      </div>
-                    }
-                    onPress={() => handleOAuthLogin('google')}
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-r from-blue-500/5 to-red-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                    <span className="relative z-10 text-gray-700 dark:text-gray-200 font-semibold transition-colors duration-300 group-hover:text-gray-900 dark:group-hover:text-white">
-                      {t('auth.continue_with_google')}
-                    </span>
-                  </Button>
-                )}
+        {errorMsg && (
+          <div className="alert" role="alert">
+            <div>{errorMsg}</div>
+          </div>
+        )}
 
-                {oauthProviders.github?.enabled && (
-                  <Button
-                    variant="flat"
-                    className="group relative w-full h-12 bg-gradient-to-r from-white to-gray-50 hover:from-gray-50 hover:to-white dark:from-gray-800 dark:to-gray-750 dark:hover:from-gray-750 dark:hover:to-gray-800 border border-gray-200 dark:border-gray-600 shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
-                    startContent={
-                      <div className="relative z-10">
-                        <LocalIcon icon="simple-icons:github" className="w-5 h-5 text-gray-900 dark:text-gray-200 transition-transform duration-300 group-hover:scale-110" />
-                      </div>
-                    }
-                    onPress={() => handleOAuthLogin('github')}
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-r from-purple-500/5 to-blue-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                    <span className="relative z-10 text-gray-700 dark:text-gray-200 font-semibold transition-colors duration-300 group-hover:text-gray-900 dark:group-hover:text-white">
-                      {t('auth.continue_with_github')}
-                    </span>
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+        <label className="field">
+          <span>{t('auth.username')}</span>
+          <input
+            type="text"
+            autoComplete="username"
+            placeholder={t('auth.username_placeholder')}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+          />
+        </label>
+
+        <label className="field">
+          <span>{t('auth.password')}</span>
+          <input
+            type="password"
+            autoComplete="current-password"
+            placeholder={t('auth.password_placeholder')}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
+
+        <button type="submit" className="primary" disabled={loading}>
+          {loading ? t('common.loading') : t('auth.login')}
+        </button>
+
+        {(oauthProviders.google?.enabled || oauthProviders.github?.enabled) && (
+          <div className="stack">
+            {oauthProviders.google?.enabled && (
+              <button type="button" onClick={() => handleOAuthLogin('google')}>
+                <LocalIcon icon="simple-icons:google" width={16} height={16} />
+                {t('auth.continue_with_google')}
+              </button>
+            )}
+            {oauthProviders.github?.enabled && (
+              <button type="button" onClick={() => handleOAuthLogin('github')}>
+                <LocalIcon icon="simple-icons:github" width={16} height={16} />
+                {t('auth.continue_with_github')}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between' }}>
+          <button type="button" className="small" onClick={toggleTheme}>
+            <LocalIcon icon={isDark ? 'lucide:sun' : 'lucide:moon'} width={15} height={15} />
+            {isDark ? t('common.light') : t('common.dark')}
+          </button>
+          <button type="button" className="small" onClick={toggleLanguage}>
+            <LocalIcon icon="lucide:languages" width={15} height={15} />
+            {i18n.language?.startsWith('zh') ? 'English' : '中文'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

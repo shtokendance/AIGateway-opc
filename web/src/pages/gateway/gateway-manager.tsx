@@ -140,6 +140,7 @@ export function GatewayManager() {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
   const [serverToDelete, setServerToDelete] = React.useState<Gateway | null>(null);
   const [copiedStates, setCopiedStates] = React.useState<{ [key: string]: boolean }>({});
+  const [searchQuery, setSearchQuery] = React.useState('');
 
   // Listen for theme changes
   React.useEffect(() => {
@@ -501,1070 +502,843 @@ export function GatewayManager() {
 
 
 
+  const filteredServers = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return mcpservers || [];
+    return (mcpservers || []).filter((s) => {
+      const nameMatch = s.name?.toLowerCase().includes(q);
+      const descMatch = s.servers?.some((sc) => sc.description?.toLowerCase().includes(q));
+      const routerMatch = s.routers?.some((r) => r.prefix?.toLowerCase().includes(q) || r.server?.toLowerCase().includes(q));
+      const toolMatch = s.tools?.some((tl) => (tl as import('@/types/gateway').ToolConfig).name?.toLowerCase().includes(q));
+      return nameMatch || descMatch || routerMatch || toolMatch;
+    });
+  }, [mcpservers, searchQuery]);
+
+  const totalServers = (mcpservers || []).length;
+  const totalRouters = (mcpservers || []).reduce((acc, s) => acc + (s.routers?.length || 0), 0);
+  const totalTools = (mcpservers || []).reduce((acc, s) => acc + (s.tools?.length || 0), 0);
+
+  const totalEnabledTools = (mcpservers || []).reduce(
+    (acc, s) => acc + (s.servers || []).reduce((sum, sc) => sum + (sc.allowedTools?.length || 0), 0),
+    0
+  );
+  const currentTenantObj = tenants.find((tn) => tn.name === selectedTenant);
+
   return (
-    <div className="container mx-auto p-4 pb-10 h-[calc(100vh-5rem)] flex flex-col overflow-y-scroll scrollbar-hide">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">{t('gateway.title')}</h1>
-        <div className="flex gap-2">
-          <Button
-            color="primary"
-            onPress={onCreateOpen}
-            startContent={<LocalIcon icon="material-symbols:add" />}
-            aria-label={t('gateway.add')}
-            isDisabled={isOpen || isCreateOpen || isImportOpen}
-          >
-            {t('gateway.add')}
-          </Button>
-          <Button
-            color="secondary"
-            variant="flat"
-            onPress={onImportOpen}
-            startContent={<LocalIcon icon="material-symbols:upload" />}
-            className="bg-purple-500 hover:bg-purple-600 text-white"
-            aria-label={t('gateway.import_openapi')}
-            isDisabled={isOpen || isCreateOpen || isImportOpen}
-          >
-            {t('gateway.import_openapi')}
-          </Button>
-          <Button
-            color="default"
-            onPress={handleSync}
-            isLoading={isLoading}
-            startContent={<LocalIcon icon="material-symbols:sync" />}
+    <div>
+      <div className="page-head">
+        <h1>{t('gateway.title')}</h1>
+        <div className="row">
+          <button
+            type="button"
+            className="small"
+            onClick={handleSync}
+            disabled={isLoading || isOpen || isCreateOpen || isImportOpen}
             aria-label={t('gateway.sync')}
-            isDisabled={isOpen || isCreateOpen || isImportOpen}
           >
+            <LocalIcon icon="material-symbols:sync" width={15} height={15} />
             {t('gateway.sync')}
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex justify-between items-center mb-4">
-        <div className="max-w-lg">
-          <Select
-            label={t('gateway.select_tenant')}
-            selectedKeys={selectedTenant ? [selectedTenant] : []}
-            onSelectionChange={(keys) => {
-              const selectedKey = Array.from(keys)[0] as string;
-              if (selectedKey) {
-                handleTenantSelectionChange(selectedKey);
-              }
-            }}
-            className="w-full min-w-56"
+          </button>
+          <button
+            type="button"
+            className="small"
+            onClick={onImportOpen}
+            disabled={isOpen || isCreateOpen || isImportOpen}
+            aria-label={t('gateway.import_openapi')}
           >
-            {tenants.map((tenant) => (
-              <SelectItem
-                key={tenant.name}
-                textValue={`${tenant.name}(${tenant.prefix})`}
-              >
-                {tenant.name}({tenant.prefix})
-              </SelectItem>
-            ))}
-          </Select>
+            <LocalIcon icon="material-symbols:upload" width={15} height={15} />
+            {t('gateway.import_openapi')}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={onCreateOpen}
+            disabled={isOpen || isCreateOpen || isImportOpen}
+            aria-label={t('gateway.add')}
+          >
+            <LocalIcon icon="material-symbols:add" width={16} height={16} />
+            {t('gateway.add')}
+          </button>
         </div>
-
-        <Tabs
-          aria-label={t('gateway.view_mode')}
-          selectedKey={viewMode}
-          onSelectionChange={(key) => {
-            const mode = key as string;
-            setViewMode(mode);
-            localStorage.setItem('gateway_view_mode', mode);
-          }}
-          size="sm"
-          classNames={{
-            tabList: "bg-default-100 p-1 rounded-lg"
-          }}
-          isDisabled={isOpen || isCreateOpen || isImportOpen}
-        >
-          <Tab
-            key="card"
-            title={
-              <div className="flex items-center gap-1">
-                <LocalIcon icon="material-symbols:grid-view" className="text-lg" />
-                <span>{t('gateway.card_view')}</span>
-              </div>
-            }
-          />
-          <Tab
-            key="table"
-            title={
-              <div className="flex items-center gap-1">
-                <LocalIcon icon="material-symbols:table-rows" className="text-lg" />
-                <span>{t('gateway.table_view')}</span>
-              </div>
-            }
-          />
-        </Tabs>
+        <p className="sub">
+          {t('gateway.subtitle', '管理租户下的 MCP 服务配置、路由前缀、后端连接与暴露工具。')}
+        </p>
       </div>
 
-      <div className={`flex-1 ${isOpen || isCreateOpen || isImportOpen ? 'pointer-events-none opacity-50' : ''}`}>
-        {isLoading ? (
-          <div className="flex justify-center items-center h-32">
-            <LocalIcon icon="lucide:loader-2" className="animate-spin text-2xl" />
+      <div className="tiles">
+        <div className="tile">
+          <div className="label">{t('gateway.tenant_name')}</div>
+          <div className="value">{selectedTenant || t('common.all', '全部')}</div>
+          <div className="note">
+            {currentTenantObj ? currentTenantObj.prefix : `${tenants.length} ${t('nav.tenants')}`}
           </div>
-        ) : viewMode === 'card' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {(mcpservers || []).map((server) => (
-              <Card key={`${server.tenant}-${server.name}`} className="w-full hover:shadow-lg transition-shadow bg-card">
-                <CardBody className="flex flex-col gap-3 p-4">
-                  <div className="flex justify-between items-center">
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-lg font-semibold truncate">{server.name}</h3>
-                      {server.tenant && (
-                        <div className="flex items-center gap-1">
-                          <LocalIcon icon="lucide:building" className="text-sm text-default-500" />
-                          <span className="text-sm text-default-500">{t('gateway.tenant_name')}:</span>
-                          <Chip
-                            color="primary"
-                            variant="flat"
-                            size="sm"
-                            className="cursor-pointer hover:opacity-80 select-none pr-2"
+        </div>
+        <div className="tile">
+          <div className="label">{t('gateway.services_count', 'MCP 服务')}</div>
+          <div className="value">{totalServers}</div>
+          <div className="note">{t('gateway.filtered_count', '当前筛选结果')}: {filteredServers.length}</div>
+        </div>
+        <div className="tile">
+          <div className="label">{t('gateway.routing_config')}</div>
+          <div className="value">{totalRouters}</div>
+          <div className="note">{t('gateway.routes', '路由端点')}</div>
+        </div>
+        <div className="tile">
+          <div className="label">{t('gateway.tools')}</div>
+          <div className="value">{totalTools}</div>
+          <div className="note">{totalEnabledTools} {t('gateway.enabled')}</div>
+        </div>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>{t('gateway.services_list', '服务与路由列表')}</h2>
+          <div className="segmented" role="group" aria-label={t('gateway.view_mode')}>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'card'}
+              disabled={isOpen || isCreateOpen || isImportOpen}
+              onClick={() => {
+                setViewMode('card');
+                localStorage.setItem('gateway_view_mode', 'card');
+              }}
+            >
+              <LocalIcon icon="material-symbols:grid-view" width={15} height={15} />
+              {t('gateway.card_view')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'table'}
+              disabled={isOpen || isCreateOpen || isImportOpen}
+              onClick={() => {
+                setViewMode('table');
+                localStorage.setItem('gateway_view_mode', 'table');
+              }}
+            >
+              <LocalIcon icon="material-symbols:table-rows" width={15} height={15} />
+              {t('gateway.table_view')}
+            </button>
+          </div>
+        </div>
+
+        <div className="filters">
+          <label className="field" style={{ width: '240px' }}>
+            <span>{t('gateway.select_tenant')}</span>
+            <select
+              aria-label={t('gateway.select_tenant')}
+              value={selectedTenant || ''}
+              onChange={(e) => setSelectedTenant(e.target.value || undefined)}
+            >
+              <option value="">{t('common.all', '全部租户')}</option>
+              {tenants.map((tenant) => (
+                <option key={tenant.name} value={tenant.name}>
+                  {tenant.name} ({tenant.prefix})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field search">
+            <span>{t('common.search', '搜索')}</span>
+            <input
+              type="search"
+              placeholder={t('gateway.search_placeholder', '按服务名、路由前缀或工具名筛选...')}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className={isOpen || isCreateOpen || isImportOpen ? 'pointer-events-none opacity-50' : ''}>
+          {isLoading ? (
+            <p className="placeholder">{t('common.loading')}</p>
+          ) : filteredServers.length === 0 ? (
+            <div className="empty">
+              <p style={{ marginBottom: '10px' }}>{t('gateway.empty_servers', '当前租户下暂无 MCP 服务配置')}</p>
+              <div style={{ display: 'inline-flex', gap: '8px' }}>
+                <button type="button" className="small primary" onClick={onCreateOpen}>
+                  + {t('gateway.add')}
+                </button>
+                <button type="button" className="small" onClick={onImportOpen}>
+                  {t('gateway.import_openapi')}
+                </button>
+              </div>
+            </div>
+          ) : viewMode === 'card' ? (
+          <div className="grid cards">
+            {filteredServers.map((server) => {
+              const sc = server.servers?.[0] as ServerConfig | undefined;
+              const enabledTools = sc?.allowedTools ?? [];
+              const allTools = (server.tools || []) as import('@/types/gateway').ToolConfig[];
+              const previewTools = enabledTools.slice(0, 5);
+              const extraToolsCount = Math.max(0, enabledTools.length - previewTools.length);
+
+              return (
+                <section
+                  key={`${server.tenant}-${server.name}`}
+                  className="card interactive"
+                  style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+                >
+                  <div className="card-head" style={{ marginBottom: 0 }}>
+                    <div style={{ marginRight: 'auto', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <h2 style={{ marginRight: 0 }}>{server.name}</h2>
+                        {sc?.version && <span className="chip">{sc.version}</span>}
+                        {server.tenant && (
+                          <button
+                            type="button"
+                            className="chip accent clickable"
                             onClick={() => handleCopyToClipboard(server.tenant || '')}
-                            aria-label={`${t('common.copy')} ${server.tenant}`}
+                            title={`${t('common.copy')} ${server.tenant}`}
                           >
                             {server.tenant}
-                          </Chip>
-                        </div>
-                      )}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <Button
-                        isIconOnly
-                        color="primary"
-                        variant="light"
-                        size="sm"
-                        onPress={() => {
-                          navigate(`/gateway/capabilities/${encodeURIComponent(server.tenant || 'default')}/${encodeURIComponent(server.name)}`);
-                        }}
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <button
+                        type="button"
+                        className="small icon"
+                        onClick={() => navigate(`/gateway/capabilities/${encodeURIComponent(server.tenant || 'default')}/${encodeURIComponent(server.name)}`)}
                         aria-label={t('capabilities.view_capabilities')}
-                        isDisabled={isOpen || isCreateOpen || isImportOpen}
+                        title={t('capabilities.view_capabilities')}
+                        disabled={isOpen || isCreateOpen || isImportOpen}
                       >
-                        <LocalIcon icon="lucide:brain" className="text-lg" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        color="primary"
-                        variant="light"
-                        size="sm"
-                        onPress={() => handleEdit(server)}
+                        <LocalIcon icon="lucide:brain" width={14} height={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="small icon"
+                        onClick={() => handleEdit(server)}
                         aria-label={t('gateway.edit')}
-                        isDisabled={isOpen || isCreateOpen || isImportOpen}
+                        title={t('gateway.edit')}
+                        disabled={isOpen || isCreateOpen || isImportOpen}
                       >
-                        <LocalIcon icon="lucide:edit" className="text-lg" />
-                      </Button>
-                      <Dropdown>
-                        <DropdownTrigger>
-                          <Button
-                            isIconOnly
-                            color="danger"
-                            variant="light"
-                            size="sm"
-                            aria-label={t('common.actions')}
-                            isDisabled={isOpen || isCreateOpen || isImportOpen}
-                          >
-                            <LocalIcon icon="lucide:more-vertical" className="text-lg" />
-                          </Button>
-                        </DropdownTrigger>
-                        <DropdownMenu aria-label={t('common.actions')}>
-                          <DropdownItem
-                            key="delete"
-                            className="text-danger"
-                            color="danger"
-                            startContent={<LocalIcon icon="lucide:trash-2" />}
-                            onPress={() => handleDelete(server)}
-                          >
-                            {t('gateway.delete')}
-                          </DropdownItem>
-                          <DropdownItem
-                            key="export"
-                            className="text-green-500"
-                            color="primary"
-                            startContent={<LocalIcon icon="lucide:download" />}
-                            onPress={() => handleExport(server)}
-                          >
-                            {t('gateway.export')}
-                          </DropdownItem>
-                        </DropdownMenu>
-                      </Dropdown>
+                        <LocalIcon icon="lucide:edit" width={14} height={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="small icon"
+                        onClick={() => handleExport(server)}
+                        aria-label={t('gateway.export')}
+                        title={t('gateway.export')}
+                        disabled={isOpen || isCreateOpen || isImportOpen}
+                      >
+                        <LocalIcon icon="lucide:download" width={14} height={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="small danger icon"
+                        onClick={() => handleDelete(server)}
+                        aria-label={t('gateway.delete')}
+                        title={t('gateway.delete')}
+                        disabled={isOpen || isCreateOpen || isImportOpen}
+                      >
+                        <LocalIcon icon="lucide:trash-2" width={14} height={14} />
+                      </button>
                     </div>
                   </div>
 
-                  {server && (
-                    <div className="space-y-3">
-                      
-                      {(server.servers || []).map((serverConfig) => {
-                        const sc = serverConfig as ServerConfig;
-                        return (
-                          <div key={`${server.tenant}-${server.name}-config-${sc.name}`} className="space-y-3">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h4 className="text-sm font-semibold truncate">{sc.name}</h4>
-                                {sc.version && (
-                                  <Chip size="sm" variant="flat" color="secondary" className="h-5 text-xs shrink-0">
-                                    {sc.version}
-                                  </Chip>
-                                )}
-                              </div>
-                              <p className="text-sm text-default-500 line-clamp-2">{sc.description}</p>
-                            </div>
+                  {sc?.description ? (
+                    <p style={{ color: 'var(--ink-2)', fontSize: '13px' }} className="line-clamp-2">
+                      {sc.description}
+                    </p>
+                  ) : (
+                    <p style={{ color: 'var(--muted)', fontSize: '13px' }}>
+                      {t('gateway.no_description')}
+                    </p>
+                  )}
 
-                            <div className="space-y-2">
-                              <h4 className="text-sm font-semibold">{t('gateway.routing_config')}</h4>
-                              <div className="flex flex-col gap-2">
-                                {(server.routers || []).map((router: RouterConfig, idx: number) => (
-                                  <div key={`${server.tenant}-${server.name}-router-${router.prefix}-${idx}`} className="flex items-center gap-2">
-                                    <Popover placement="right">
-                                      <PopoverTrigger>
-                                        <Chip
-                                          color="primary"
-                                          variant="flat"
-                                          size="sm"
-                                          className="cursor-pointer hover:opacity-80 select-none"
-                                          aria-label={`${t('common.copy')} ${router.prefix}`}
-                                        >
-                                          {router.prefix}
-                                        </Chip>
-                                      </PopoverTrigger>
-                                      <PopoverContent className="max-w-[500px]">
-                                        <div className="px-1 py-2 space-y-4">
-                                          <div className="space-y-2">
-                                            <h4 className="text-sm font-semibold">AllInOne - Nginx:</h4>
-                                            <div className="space-y-1">
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">SSE:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getGatewayBaseUrl()}${router.prefix}/sse`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getGatewayBaseUrl()}${router.prefix}/sse`,
-                                                    `nginx-sse-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`nginx-sse-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getGatewayBaseUrl()}${router.prefix}/mcp`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getGatewayBaseUrl()}${router.prefix}/mcp`,
-                                                    `nginx-mcp-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`nginx-mcp-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="space-y-2">
-                                            <h4 className="text-sm font-semibold">{t('gateway.direct_to_mcp_gateway')}</h4>
-                                            <div className="space-y-1">
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">SSE:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getDirectGatewayBaseUrl()}${router.prefix}/sse`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getDirectGatewayBaseUrl()}${router.prefix}/sse`,
-                                                    `direct-sse-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`direct-sse-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getDirectGatewayBaseUrl()}${router.prefix}/mcp`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getDirectGatewayBaseUrl()}${router.prefix}/mcp`,
-                                                    `direct-mcp-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`direct-mcp-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="text-xs text-default-500 border-t pt-2">
-                                            {t('gateway.url_access_note')}
-                                          </div>
-                                        </div>
-                                      </PopoverContent>
-                                    </Popover>
-                                    <LocalIcon icon="lucide:arrow-right" className="text-sm" />
-                                    <Chip
-                                      variant="flat"
-                                      size="sm"
-                                      className="cursor-pointer hover:opacity-80 select-none"
-                                      onClick={() => handleCopyToClipboard(router.server)}
-                                      aria-label={`${t('common.copy')} ${router.server}`}
-                                    >
-                                      {router.server}
-                                    </Chip>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            {server.mcpServers && server.mcpServers.length > 0 && (
-                              <div className="space-y-2">
-                                <h4 className="text-sm font-semibold">{t('gateway.backend_config')}</h4>
-                                <div className="flex flex-col gap-2">
-                                  {server.mcpServers.map((mcpServer, idx) => (
-                                    <div key={`${server.tenant}-${server.name}-backend-${mcpServer.name}-${idx}`} className="flex flex-col gap-1 p-2 border border-default-200 rounded-md">
-                                      <div className="flex items-center gap-2">
-                                        <span className="text-sm font-medium">{mcpServer.name}</span>
-                                        <Chip size="sm" variant="flat" color="warning" aria-label={`Type: ${mcpServer.type}`}>
-                                          {mcpServer.type}
-                                        </Chip>
-                                      </div>
-                                      {mcpServer.type === 'stdio' && (
-                                        <div className="text-xs">
-                                          <div className="flex items-center gap-1">
-                                            <span className="font-medium">Command:</span>
-                                            <code className="bg-default-100 px-1 rounded">{mcpServer.command} {mcpServer.args?.join(' ')}</code>
-                                          </div>
-                                          {mcpServer.env && Object.entries(mcpServer.env).map(([key, value]) => (
-                                            <div key={key} className="text-xs truncate">
-                                              <span className="text-default-500">{key}:</span> {String(value)}
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-                                      {(mcpServer.type === 'sse' || mcpServer.type === 'streamable-http') && mcpServer.url && (
-                                        <div className="text-xs">
-                                          <div className="flex items-start gap-1">
-                                            <span className="font-medium mt-1">URL:</span>
-                                            <code className="bg-default-100 px-1 py-1 rounded break-all">{mcpServer.url}</code>
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="space-y-3">
-                              <div>
-                                <h4 className="text-sm font-semibold mb-1">{t('gateway.enabled_tools')}:</h4>
-                                <div className="flex flex-wrap gap-1">
-                                  {(sc.allowedTools ?? []).map((tool: string) => (
-                                    <Chip
-                                      key={tool}
-                                      variant="flat"
-                                      color="success"
-                                      size="sm"
-                                      className="truncate cursor-pointer hover:opacity-80 select-none"
-                                      onClick={() => handleCopyToClipboard(tool)}
-                                      aria-label={`${t('common.copy')} ${tool}`}
-                                    >
-                                      {tool}
-                                    </Chip>
-                                  ))}
-                                </div>
-                              </div>
-
-                              <div>
-                                <h4 className="text-sm font-semibold mb-1">{t('gateway.all_tools')}:</h4>
-                                <div className="flex flex-wrap gap-1">
-                                  {(server.tools || []).map((tool) => {
-                                    const toolConfig = tool as import('@/types/gateway').ToolConfig;
-                                    return (
-                                      <Chip
-                                        key={toolConfig.name}
-                                        variant="flat"
-                                        color="default"
-                                        size="sm"
-                                        className="truncate cursor-pointer hover:opacity-80 select-none"
-                                        onClick={() => handleCopyToClipboard(toolConfig.name)}
-                                        aria-label={`${t('common.copy')} ${toolConfig.name}`}
-                                      >
-                                        {toolConfig.name}
-                                      </Chip>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
+                  {server.routers && server.routers.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)' }}>
+                        {t('gateway.routing_config')}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {server.routers.map((router: RouterConfig, idx: number) => (
+                          <div
+                            key={`${server.tenant}-${server.name}-router-${router.prefix}-${idx}`}
+                            style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
+                          >
+                            <button
+                              type="button"
+                              className="chip accent clickable"
+                              onClick={() => {
+                                setCurrentModalServer(server);
+                                setIsRoutingModalOpen(true);
+                              }}
+                              title={t('gateway.routing_config')}
+                            >
+                              <code>{router.prefix}</code>
+                            </button>
+                            <span style={{ color: 'var(--muted)', fontSize: '12px' }}>→</span>
+                            <button
+                              type="button"
+                              className="chip clickable"
+                              onClick={() => handleCopyToClipboard(router.server)}
+                              title={`${t('common.copy')} ${router.server}`}
+                            >
+                              {router.server}
+                            </button>
                           </div>
-                        );
-                      })}
-
-                      {(!server.servers || server.servers.length === 0) && (
-                        <div className="space-y-3">
-                          {server.routers && server.routers.length > 0 && (
-                            <div className="space-y-2">
-                              <h4 className="text-sm font-semibold">{t('gateway.routing_config')}</h4>
-                              <div className="flex flex-col gap-2">
-                                {server.routers.map((router: RouterConfig, idx: number) => (
-                                  <div key={`${server.tenant}-${server.name}-router-list-${router.prefix}-${idx}`} className="flex items-center gap-2">
-                                    <Popover placement="right">
-                                      <PopoverTrigger>
-                                        <Chip
-                                          color="primary"
-                                          variant="flat"
-                                          size="sm"
-                                          className="cursor-pointer hover:opacity-80 select-none"
-                                          aria-label={`${t('common.copy')} ${router.prefix}`}
-                                        >
-                                          {router.prefix}
-                                        </Chip>
-                                      </PopoverTrigger>
-                                      <PopoverContent className="max-w-[500px]">
-                                        <div className="px-1 py-2 space-y-4">
-                                          <div className="space-y-2">
-                                            <h4 className="text-sm font-semibold">AllInOne - Nginx:</h4>
-                                            <div className="space-y-1">
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">SSE:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getGatewayBaseUrl()}${router.prefix}/sse`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getGatewayBaseUrl()}${router.prefix}/sse`,
-                                                    `nginx-sse-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`nginx-sse-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getGatewayBaseUrl()}${router.prefix}/mcp`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getGatewayBaseUrl()}${router.prefix}/mcp`,
-                                                    `nginx-mcp-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`nginx-mcp-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="space-y-2">
-                                            <h4 className="text-sm font-semibold">{t('gateway.direct_to_mcp_gateway')}</h4>
-                                            <div className="space-y-1">
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">SSE:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getDirectGatewayBaseUrl()}${router.prefix}/sse`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getDirectGatewayBaseUrl()}${router.prefix}/sse`,
-                                                    `direct-sse-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`direct-sse-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                              <div className="flex items-center gap-2">
-                                                <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                                <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                                  {`${getDirectGatewayBaseUrl()}${router.prefix}/mcp`}
-                                                </code>
-                                                <Button
-                                                  isIconOnly
-                                                  size="sm"
-                                                  variant="light"
-                                                  onPress={() => handleCopyWithIcon(
-                                                    `${getDirectGatewayBaseUrl()}${router.prefix}/mcp`,
-                                                    `direct-mcp-${server.name}-${idx}`
-                                                  )}
-                                                >
-                                                  <LocalIcon icon={copiedStates[`direct-mcp-${server.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                                </Button>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="text-xs text-default-500 border-t pt-2">
-                                            {t('gateway.url_access_note')}
-                                          </div>
-                                        </div>
-                                      </PopoverContent>
-                                    </Popover>
-                                    <LocalIcon icon="lucide:arrow-right" className="text-sm" />
-                                    <Chip
-                                      variant="flat"
-                                      size="sm"
-                                      className="cursor-pointer hover:opacity-80 select-none"
-                                      onClick={() => handleCopyToClipboard(router.server)}
-                                      aria-label={`${t('common.copy')} ${router.server}`}
-                                    >
-                                      {router.server}
-                                    </Chip>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {server.mcpServers && server.mcpServers.length > 0 && (
-                            <div className="space-y-2">
-                              <h4 className="text-sm font-semibold">{t('gateway.mcp_config')}</h4>
-                              <div className="flex flex-col gap-2">
-                                {server.mcpServers.map((mcpServer, idx) => (
-                                  <div key={`${server.tenant}-${server.name}-mcp-${mcpServer.name}-${idx}`} className="flex flex-col gap-1 p-2 border border-default-200 rounded-md">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-sm font-medium">{mcpServer.name}</span>
-                                      <Chip size="sm" variant="flat" color="warning" aria-label={`Type: ${mcpServer.type}`}>
-                                        {mcpServer.type}
-                                      </Chip>
-                                    </div>
-                                    {mcpServer.type === 'stdio' && (
-                                      <div className="text-xs">
-                                        <div className="flex items-center gap-1">
-                                          <span className="font-medium">Command:</span>
-                                          <code className="bg-default-100 px-1 rounded">{mcpServer.command} {mcpServer.args?.join(' ')}</code>
-                                        </div>
-                                        {mcpServer.env && Object.entries(mcpServer.env).map(([key, value]) => (
-                                          <div key={key} className="text-xs truncate">
-                                            <span className="text-default-500">{key}:</span> {String(value)}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {(mcpServer.type === 'sse' || mcpServer.type === 'streamable-http') && mcpServer.url && (
-                                      <div className="text-xs">
-                                        <div className="flex items-start gap-1">
-                                          <span className="font-medium mt-1">URL:</span>
-                                          <code className="bg-default-100 px-1 py-1 rounded break-all">{mcpServer.url}</code>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        ))}
+                      </div>
                     </div>
                   )}
-                </CardBody>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <Table aria-label={t('gateway.table_view')}>
-            <TableHeader>
-              <TableColumn width="25%">{t('gateway.name')}</TableColumn>
-              <TableColumn width="15%">{t('gateway.description')}</TableColumn>
-              <TableColumn width="25%">{t('gateway.routing')}</TableColumn>
-              <TableColumn width="25%">{t('gateway.tools')}</TableColumn>
-              <TableColumn width="10%">{t('common.actions')}</TableColumn>
-            </TableHeader>
-            <TableBody>
-              {(mcpservers || []).map((server) => (
-                <TableRow key={`${server.tenant}-${server.name}`}>
-                  <TableCell className="font-medium truncate max-w-[15%]">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="truncate">{server.name}</span>
-                      {server.servers?.[0]?.version && (
-                        <Chip size="sm" variant="flat" color="secondary" className="h-5 text-xs shrink-0">
-                          {server.servers[0].version}
-                        </Chip>
-                      )}
+
+                  {server.mcpServers && server.mcpServers.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)' }}>
+                        {t('gateway.mcp_config')}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {server.mcpServers.map((mcpServer, idx) => (
+                          <div
+                            key={`${server.tenant}-${server.name}-mcp-${mcpServer.name}-${idx}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              background: 'var(--surface-2)',
+                              border: '1px solid var(--border)',
+                              fontSize: '12px',
+                            }}
+                          >
+                            <strong>{mcpServer.name}</strong>
+                            <span className="chip">{mcpServer.type}</span>
+                            <span
+                              className="mono truncate"
+                              style={{ color: 'var(--muted)', flex: 1 }}
+                            >
+                              {mcpServer.type === 'stdio'
+                                ? `${mcpServer.command || ''} ${(mcpServer.args || []).join(' ')}`
+                                : mcpServer.url || ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </TableCell>
-                  <TableCell className="max-w-[25%]">
-                    {server.servers && server.servers.length > 0 ? (
-                      <div className="line-clamp-2 overflow-hidden overflow-ellipsis">
-                        {server.servers[0].description}
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
+                      <span style={{ fontWeight: 600, color: 'var(--ink-2)' }}>
+                        {t('gateway.tools')} ({enabledTools.length} / {allTools.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="small ghost"
+                        style={{ minHeight: '22px', padding: '0 6px', fontSize: '12px', color: 'var(--accent)' }}
+                        onClick={() => {
+                          setCurrentModalServer(server);
+                          setIsToolsModalOpen(true);
+                        }}
+                      >
+                        {t('common.details', 'Details')} →
+                      </button>
+                    </div>
+                    {previewTools.length > 0 ? (
+                      <div className="chips">
+                        {previewTools.map((tool: string) => (
+                          <button
+                            key={tool}
+                            type="button"
+                            className="chip good clickable"
+                            onClick={() => handleCopyToClipboard(tool)}
+                            title={`${t('common.copy')} ${tool}`}
+                          >
+                            {tool}
+                          </button>
+                        ))}
+                        {extraToolsCount > 0 && (
+                          <button
+                            type="button"
+                            className="chip clickable"
+                            onClick={() => {
+                              setCurrentModalServer(server);
+                              setIsToolsModalOpen(true);
+                            }}
+                          >
+                            +{extraToolsCount}
+                          </button>
+                        )}
                       </div>
                     ) : (
-                      <span className="text-gray-400">{t('gateway.no_description')}</span>
+                      <span style={{ color: 'var(--muted)', fontSize: '12px' }}>—</span>
                     )}
-                  </TableCell>
-                  <TableCell className="max-w-[25%] overflow-hidden">
-                    <Button
-                      variant="light"
-                      size="sm"
-                      className="w-full text-left justify-start"
-                      endContent={<LocalIcon icon="lucide:external-link" className="text-sm" />}
-                      onPress={() => {
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 'auto',
+                      paddingTop: '10px',
+                      borderTop: '1px solid var(--grid)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="small ghost"
+                      style={{ minHeight: '24px', padding: '0 6px', fontSize: '12px' }}
+                      onClick={() => navigate(`/config-versions?name=${encodeURIComponent(server.name)}`)}
+                    >
+                      <LocalIcon icon="lucide:history" width={13} height={13} />
+                      {t('mcp.configVersions.title')}
+                    </button>
+                    <button
+                      type="button"
+                      className="small ghost"
+                      style={{ minHeight: '24px', padding: '0 6px', fontSize: '12px', color: 'var(--accent)' }}
+                      onClick={() => {
                         setCurrentModalServer(server);
                         setIsRoutingModalOpen(true);
                       }}
                     >
-                      {`${server.routers?.length || 0} ${t('gateway.routes')}`}
-                    </Button>
-                  </TableCell>
-                  <TableCell className="max-w-[25%] overflow-hidden">
-                    <Button
-                      variant="light"
-                      size="sm"
-                      className="w-full text-left justify-start"
-                      endContent={<LocalIcon icon="lucide:external-link" className="text-sm" />}
-                      onPress={() => {
-                        setCurrentModalServer(server);
-                        setIsToolsModalOpen(true);
-                      }}
-                    >
-                      {(() => {
-                        const totalAllowedTools = (server.servers || []).reduce((sum, s) => sum + (s.allowedTools?.length || 0), 0);
-                        const totalTools = server.tools?.length || 0;
-                        return `${totalAllowedTools} ${t('gateway.enabled')} / ${totalTools} ${t('gateway.total')}`;
-                      })()}
-                    </Button>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="light"
-                        size="sm"
-                        startContent={<LocalIcon icon="lucide:history" />}
-                        onPress={() => {
-                          navigate(`/config-versions?name=${server.name}`);
-                        }}
-                      >
-                        {t('mcp.configVersions.title')}
-                      </Button>
-                      <Button
-                        isIconOnly
-                        color="primary"
-                        variant="light"
-                        size="sm"
-                        onPress={() => {
-                          navigate(`/gateway/capabilities/${encodeURIComponent(server.tenant || 'default')}/${encodeURIComponent(server.name)}`);
-                        }}
-                        aria-label={t('capabilities.view_capabilities')}
-                      >
-                        <LocalIcon icon="lucide:brain" className="text-lg" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        color="primary"
-                        variant="light"
-                        size="sm"
-                        onPress={() => handleEdit(server)}
-                        aria-label={t('gateway.edit')}
-                      >
-                        <LocalIcon icon="lucide:edit" className="text-lg" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        color="danger"
-                        variant="light"
-                        size="sm"
-                        onPress={() => handleDelete(server)}
-                        aria-label={t('gateway.delete')}
-                      >
-                        <LocalIcon icon="lucide:trash-2" className="text-lg" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </div>
-
-      <Modal
-        isOpen={isOpen}
-        onOpenChange={onOpenChange}
-        size="3xl"
-        className="w-[70%] h-[80%]"
-        scrollBehavior="inside"
-      >
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>{t('gateway.edit_config')}</ModalHeader>
-              <ModalBody>
-                <ConfigEditor
-                  config={editConfig}
-                  onChange={(value) => setEditConfig(value)}
-                  isDark={isDark}
-                  editorOptions={editorOptions}
-                  isEditing={true}
-                />
-              </ModalBody>
-              <ModalFooter>
-                <Button color="danger" variant="light" onPress={onClose}>
-                  {t('common.cancel')}
-                </Button>
-                <Button color="primary" onPress={handleSave}>
-                  {t('common.save')}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
-
-      <Modal
-        isOpen={isCreateOpen}
-        onOpenChange={onCreateOpenChange}
-        size="3xl"
-        className="w-[70%] h-[80%]"
-        scrollBehavior="inside"
-      >
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>{t('gateway.add_config')}</ModalHeader>
-              <ModalBody className="overflow-y-auto">
-                <ConfigEditor
-                  config={newConfig}
-                  onChange={(value) => setNewConfig(value)}
-                  isDark={isDark}
-                  editorOptions={editorOptions}
-                  isEditing={false}
-                />
-              </ModalBody>
-              <ModalFooter>
-                <Button color="danger" variant="light" onPress={onClose}>
-                  {t('common.cancel')}
-                </Button>
-                <Button color="primary" onPress={handleCreate}>
-                  {t('gateway.add')}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
-
-      <Modal isOpen={isImportOpen} onOpenChange={onImportOpenChange} size="3xl" scrollBehavior="inside">
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <LocalIcon icon="lucide:file-plus" className="text-primary" />
-              {t('gateway.import_openapi')}
-            </div>
-            <p className="text-sm text-default-500 font-normal">
-              {t('gateway.import_openapi_description', 'Import OpenAPI specification to create MCP server configuration')}
-            </p>
-          </ModalHeader>
-          <ModalBody className="py-6">
-            <OpenAPIImport
-              onSuccess={handleImportSuccess}
-              onCancel={() => onImportOpenChange()}
-              selectedTenant={selectedTenant}
-            />
-          </ModalBody>
-        </ModalContent>
-      </Modal>
-
-      <Modal
-        isOpen={isRoutingModalOpen}
-        onClose={() => setIsRoutingModalOpen(false)}
-        size="2xl"
-        scrollBehavior="inside"
-      >
-        <ModalContent>
-          {() => (
-            <>
-              <ModalHeader className="flex flex-col gap-1">
-                {currentModalServer?.name} - {t('gateway.routing_config')}
-              </ModalHeader>
-              <ModalBody>
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold">{t('gateway.routing_config')}</h4>
-                    <div className="space-y-2 w-full">
-                      {(currentModalServer?.routers || []).map((router: RouterConfig, idx: number) => (
-                        <div key={`${currentModalServer?.tenant}-${currentModalServer?.name}-modal-router-${router.prefix}-${idx}`} className="flex items-center gap-2 flex-wrap">
-                          <Popover placement="right">
-                            <PopoverTrigger>
-                              <Chip
-                                color="primary"
-                                variant="flat"
-                                size="sm"
-                                className="cursor-pointer hover:opacity-80 select-none"
-                                aria-label={`${t('common.copy')} ${router.prefix}`}
-                              >
-                                {router.prefix}
-                              </Chip>
-                            </PopoverTrigger>
-                            <PopoverContent className="max-w-[500px]">
-                              <div className="px-1 py-2 space-y-4">
-                                <div className="space-y-2">
-                                  <h4 className="text-sm font-semibold">AllInOne - Nginx:</h4>
-                                  <div className="space-y-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs text-default-500">SSE:</span>
-                                      <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                        {`${getGatewayBaseUrl()}${router.prefix}/sse`}
-                                      </code>
-                                      <Button
-                                        isIconOnly
-                                        size="sm"
-                                        variant="light"
-                                        onPress={() => handleCopyWithIcon(
-                                          `${getGatewayBaseUrl()}${router.prefix}/sse`,
-                                          `nginx-sse-${currentModalServer?.name}-${idx}`
-                                        )}
-                                      >
-                                        <LocalIcon icon={copiedStates[`nginx-sse-${currentModalServer?.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                      </Button>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                      <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                        {`${getGatewayBaseUrl()}${router.prefix}/mcp`}
-                                      </code>
-                                      <Button
-                                        isIconOnly
-                                        size="sm"
-                                        variant="light"
-                                        onPress={() => handleCopyWithIcon(
-                                          `${getGatewayBaseUrl()}${router.prefix}/mcp`,
-                                          `nginx-mcp-${currentModalServer?.name}-${idx}`
-                                        )}
-                                      >
-                                        <LocalIcon icon={copiedStates[`nginx-mcp-${currentModalServer?.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                      </Button>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="space-y-2">
-                                  <h4 className="text-sm font-semibold">{t('gateway.direct_to_mcp_gateway')}</h4>
-                                  <div className="space-y-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs text-default-500">SSE:</span>
-                                      <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                        {`${getDirectGatewayBaseUrl()}${router.prefix}/sse`}
-                                      </code>
-                                      <Button
-                                        isIconOnly
-                                        size="sm"
-                                        variant="light"
-                                        onPress={() => handleCopyWithIcon(
-                                          `${getDirectGatewayBaseUrl()}${router.prefix}/sse`,
-                                          `direct-sse-${currentModalServer?.name}-${idx}`
-                                        )}
-                                      >
-                                        <LocalIcon icon={copiedStates[`direct-sse-${currentModalServer?.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                      </Button>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs text-default-500">Streamable HTTP:</span>
-                                      <code className="text-xs bg-default-100 px-1 py-1 rounded flex-1 break-all">
-                                        {`${getDirectGatewayBaseUrl()}${router.prefix}/mcp`}
-                                      </code>
-                                      <Button
-                                        isIconOnly
-                                        size="sm"
-                                        variant="light"
-                                        onPress={() => handleCopyWithIcon(
-                                          `${getDirectGatewayBaseUrl()}${router.prefix}/mcp`,
-                                          `direct-mcp-${currentModalServer?.name}-${idx}`
-                                        )}
-                                      >
-                                        <LocalIcon icon={copiedStates[`direct-mcp-${currentModalServer?.name}-${idx}`] ? "lucide:check" : "lucide:copy"} className="text-sm" />
-                                      </Button>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="text-xs text-default-500 border-t pt-2">
-                                  {t('gateway.url_access_note')}
-                                </div>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                          <LocalIcon icon="lucide:arrow-right" className="text-sm" />
-                          <Chip
-                            variant="flat"
-                            size="sm"
-                            className="cursor-pointer hover:opacity-80 select-none"
-                            onClick={() => handleCopyToClipboard(router.server)}
-                            aria-label={`${t('common.copy')} ${router.server}`}
-                          >
-                            {router.server}
-                          </Chip>
+                      {t('gateway.routing')} ({server.routers?.length || 0}) →
+                    </button>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table aria-label={t('gateway.table_view')}>
+              <thead>
+                <tr>
+                  <th>{t('gateway.name')}</th>
+                  <th>{t('gateway.description')}</th>
+                  <th>{t('gateway.routing')}</th>
+                  <th>{t('gateway.tools')}</th>
+                  <th className="actions">{t('common.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredServers.map((server) => (
+                  <tr key={`${server.tenant}-${server.name}`}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <strong>{server.name}</strong>
+                        {server.servers?.[0]?.version && (
+                          <span className="chip">{server.servers[0].version}</span>
+                        )}
+                      </div>
+                      {server.tenant && <span className="sub">{server.tenant}</span>}
+                    </td>
+                    <td>
+                      {server.servers && server.servers.length > 0 ? (
+                        <div className="line-clamp-2">
+                          {server.servers[0].description}
                         </div>
+                      ) : (
+                        <span style={{ color: 'var(--muted)' }}>{t('gateway.no_description')}</span>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => {
+                          setCurrentModalServer(server);
+                          setIsRoutingModalOpen(true);
+                        }}
+                      >
+                        {`${server.routers?.length || 0} ${t('gateway.routes')}`}
+                        <LocalIcon icon="lucide:external-link" width={13} height={13} />
+                      </button>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => {
+                          setCurrentModalServer(server);
+                          setIsToolsModalOpen(true);
+                        }}
+                      >
+                        {(() => {
+                          const totalAllowedTools = (server.servers || []).reduce((sum, s) => sum + (s.allowedTools?.length || 0), 0);
+                          const totalTools = server.tools?.length || 0;
+                          return `${totalAllowedTools} ${t('gateway.enabled')} / ${totalTools} ${t('gateway.total')}`;
+                        })()}
+                        <LocalIcon icon="lucide:external-link" width={13} height={13} />
+                      </button>
+                    </td>
+                    <td className="actions">
+                      <div style={{ display: 'inline-flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="small"
+                          onClick={() => navigate(`/config-versions?name=${server.name}`)}
+                        >
+                          <LocalIcon icon="lucide:history" width={14} height={14} />
+                          {t('mcp.configVersions.title')}
+                        </button>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => navigate(`/gateway/capabilities/${encodeURIComponent(server.tenant || 'default')}/${encodeURIComponent(server.name)}`)}
+                          aria-label={t('capabilities.view_capabilities')}
+                          title={t('capabilities.view_capabilities')}
+                        >
+                          <LocalIcon icon="lucide:brain" width={14} height={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => handleEdit(server)}
+                          aria-label={t('gateway.edit')}
+                          title={t('gateway.edit')}
+                        >
+                          <LocalIcon icon="lucide:edit" width={14} height={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="small danger icon"
+                          onClick={() => handleDelete(server)}
+                          aria-label={t('gateway.delete')}
+                          title={t('gateway.delete')}
+                        >
+                          <LocalIcon icon="lucide:trash-2" width={14} height={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        </div>
+      </section>
+
+      {/* Edit Config Dialog */}
+      {isOpen && (
+        <div className="h5i-backdrop" onClick={onOpenChange}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <h2>{t('gateway.edit_config')}</h2>
+                <button type="button" className="small ghost icon" aria-label={t('common.close')} onClick={onOpenChange}>
+                  ×
+                </button>
+              </div>
+              <ConfigEditor
+                config={editConfig}
+                onChange={(value) => setEditConfig(value)}
+                isDark={isDark}
+                editorOptions={editorOptions}
+                isEditing={true}
+              />
+              <div className="dialog-actions">
+                <button type="button" onClick={onOpenChange}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="primary" onClick={handleSave}>
+                  {t('common.save')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Config Dialog */}
+      {isCreateOpen && (
+        <div className="h5i-backdrop" onClick={onCreateOpenChange}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <h2>{t('gateway.add_config')}</h2>
+                <button type="button" className="small ghost icon" aria-label={t('common.close')} onClick={onCreateOpenChange}>
+                  ×
+                </button>
+              </div>
+              <ConfigEditor
+                config={newConfig}
+                onChange={(value) => setNewConfig(value)}
+                isDark={isDark}
+                editorOptions={editorOptions}
+                isEditing={false}
+              />
+              <div className="dialog-actions">
+                <button type="button" onClick={onCreateOpenChange}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="primary" onClick={handleCreate}>
+                  {t('gateway.add')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import OpenAPI Dialog */}
+      {isImportOpen && (
+        <div className="h5i-backdrop" onClick={onImportOpenChange}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <div>
+                  <h2>{t('gateway.import_openapi')}</h2>
+                  <p style={{ color: 'var(--ink-2)', fontSize: '13px', marginTop: '2px' }}>
+                    {t('gateway.import_openapi_description', 'Import OpenAPI specification to create MCP server configuration')}
+                  </p>
+                </div>
+                <button type="button" className="small ghost icon" aria-label={t('common.close')} onClick={onImportOpenChange}>
+                  ×
+                </button>
+              </div>
+              <OpenAPIImport
+                onSuccess={handleImportSuccess}
+                onCancel={() => onImportOpenChange()}
+                selectedTenant={selectedTenant}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Routing & Endpoints Dialog */}
+      {isRoutingModalOpen && currentModalServer && (
+        <div className="h5i-backdrop" onClick={() => setIsRoutingModalOpen(false)}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <h2>{currentModalServer.name} — {t('gateway.routing_config')}</h2>
+                <button type="button" className="small ghost icon" aria-label={t('common.close')} onClick={() => setIsRoutingModalOpen(false)}>
+                  ×
+                </button>
+              </div>
+
+              <div className="stack">
+                {(currentModalServer.routers || []).map((router: RouterConfig, idx: number) => (
+                  <section key={`${currentModalServer.tenant}-${currentModalServer.name}-modal-router-${router.prefix}-${idx}`} className="card">
+                    <div className="card-head">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginRight: 'auto' }}>
+                        <span className="chip accent"><code>{router.prefix}</code></span>
+                        <span style={{ color: 'var(--muted)' }}>→</span>
+                        <button
+                          type="button"
+                          className="chip clickable"
+                          onClick={() => handleCopyToClipboard(router.server)}
+                        >
+                          {router.server}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="stack" style={{ gap: '8px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)' }}>AllInOne / Nginx</div>
+                      <div className="secret">
+                        <span style={{ fontSize: '12px', color: 'var(--muted)', minWidth: '115px' }}>SSE</span>
+                        <code>{`${getGatewayBaseUrl()}${router.prefix}/sse`}</code>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => handleCopyWithIcon(`${getGatewayBaseUrl()}${router.prefix}/sse`, `nginx-sse-${currentModalServer.name}-${idx}`)}
+                        >
+                          <LocalIcon icon={copiedStates[`nginx-sse-${currentModalServer.name}-${idx}`] ? 'lucide:check' : 'lucide:copy'} width={14} height={14} />
+                        </button>
+                      </div>
+                      <div className="secret">
+                        <span style={{ fontSize: '12px', color: 'var(--muted)', minWidth: '115px' }}>Streamable HTTP</span>
+                        <code>{`${getGatewayBaseUrl()}${router.prefix}/mcp`}</code>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => handleCopyWithIcon(`${getGatewayBaseUrl()}${router.prefix}/mcp`, `nginx-mcp-${currentModalServer.name}-${idx}`)}
+                        >
+                          <LocalIcon icon={copiedStates[`nginx-mcp-${currentModalServer.name}-${idx}`] ? 'lucide:check' : 'lucide:copy'} width={14} height={14} />
+                        </button>
+                      </div>
+
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)', marginTop: '4px' }}>
+                        {t('gateway.direct_to_mcp_gateway')}
+                      </div>
+                      <div className="secret">
+                        <span style={{ fontSize: '12px', color: 'var(--muted)', minWidth: '115px' }}>SSE</span>
+                        <code>{`${getDirectGatewayBaseUrl()}${router.prefix}/sse`}</code>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => handleCopyWithIcon(`${getDirectGatewayBaseUrl()}${router.prefix}/sse`, `direct-sse-${currentModalServer.name}-${idx}`)}
+                        >
+                          <LocalIcon icon={copiedStates[`direct-sse-${currentModalServer.name}-${idx}`] ? 'lucide:check' : 'lucide:copy'} width={14} height={14} />
+                        </button>
+                      </div>
+                      <div className="secret">
+                        <span style={{ fontSize: '12px', color: 'var(--muted)', minWidth: '115px' }}>Streamable HTTP</span>
+                        <code>{`${getDirectGatewayBaseUrl()}${router.prefix}/mcp`}</code>
+                        <button
+                          type="button"
+                          className="small icon"
+                          onClick={() => handleCopyWithIcon(`${getDirectGatewayBaseUrl()}${router.prefix}/mcp`, `direct-mcp-${currentModalServer.name}-${idx}`)}
+                        >
+                          <LocalIcon icon={copiedStates[`direct-mcp-${currentModalServer.name}-${idx}`] ? 'lucide:check' : 'lucide:copy'} width={14} height={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                ))}
+
+                {currentModalServer.mcpServers && currentModalServer.mcpServers.length > 0 && (
+                  <section className="card">
+                    <div className="card-head">
+                      <h2>{t('gateway.backend_config')}</h2>
+                    </div>
+                    <div className="stack" style={{ gap: '8px' }}>
+                      {currentModalServer.mcpServers.map((mcpServer, idx) => (
+                        <div key={`${currentModalServer.tenant}-${currentModalServer.name}-modal-${mcpServer.name}-${idx}`} style={{ fontSize: '13px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                            <strong>{mcpServer.name}</strong>
+                            <span className="chip">{mcpServer.type}</span>
+                          </div>
+                          {mcpServer.type === 'stdio' && (
+                            <div className="secret">
+                              <code>{mcpServer.command} {mcpServer.args?.join(' ')}</code>
+                            </div>
+                          )}
+                          {(mcpServer.type === 'sse' || mcpServer.type === 'streamable-http') && mcpServer.url && (
+                            <div className="secret">
+                              <code>{mcpServer.url}</code>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+
+              <div className="dialog-actions">
+                <button type="button" className="primary" onClick={() => setIsRoutingModalOpen(false)}>
+                  {t('common.close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tools Dialog */}
+      {isToolsModalOpen && currentModalServer && (
+        <div className="h5i-backdrop" onClick={() => setIsToolsModalOpen(false)}>
+          <div className="h5i-dialog wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <h2>{currentModalServer.name} — {t('gateway.tools')}</h2>
+                <button type="button" className="small ghost icon" aria-label={t('common.close')} onClick={() => setIsToolsModalOpen(false)}>
+                  ×
+                </button>
+              </div>
+
+              {currentModalServer.servers && currentModalServer.servers.length > 0 && (
+                <div className="stack">
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+                      {t('gateway.enabled_tools')} ({(currentModalServer.servers[0].allowedTools ?? []).length})
+                    </div>
+                    <div className="chips">
+                      {(currentModalServer.servers[0].allowedTools ?? []).map((tool: string) => (
+                        <button
+                          key={tool}
+                          type="button"
+                          className="chip good clickable"
+                          onClick={() => handleCopyToClipboard(tool)}
+                          title={`${t('common.copy')} ${tool}`}
+                        >
+                          {tool}
+                        </button>
                       ))}
                     </div>
                   </div>
 
-                  {currentModalServer?.mcpServers && currentModalServer.mcpServers.length > 0 && (
-                    <div className="space-y-2 mt-4 pt-4 border-t">
-                      <h4 className="text-sm font-semibold">{t('gateway.backend_config')}</h4>
-                      <div className="space-y-2">
-                        {currentModalServer.mcpServers.map((mcpServer, idx) => (
-                          <div key={`${currentModalServer.tenant}-${currentModalServer.name}-modal-${mcpServer.name}-${idx}`} className="flex flex-col gap-1 p-2 border border-default-200 rounded-md">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium">{mcpServer.name}</span>
-                              <Chip size="sm" variant="flat" color="warning" aria-label={`Type: ${mcpServer.type}`}>
-                                {mcpServer.type}
-                              </Chip>
-                            </div>
-                            {mcpServer.type === 'stdio' && (
-                              <div className="text-xs">
-                                <div className="flex items-center gap-1">
-                                  <span className="font-medium">Command:</span>
-                                  <code className="bg-default-100 px-1 rounded">{mcpServer.command} {mcpServer.args?.join(' ')}</code>
-                                </div>
-                                {mcpServer.env && Object.entries(mcpServer.env).map(([key, value]) => (
-                                  <div key={key} className="text-xs truncate">
-                                    <span className="text-default-500">{key}:</span> {String(value)}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {(mcpServer.type === 'sse' || mcpServer.type === 'streamable-http') && mcpServer.url && (
-                              <div className="text-xs">
-                                <div className="flex items-start gap-1">
-                                  <span className="font-medium mt-1">URL:</span>
-                                  <code className="bg-default-100 px-1 py-1 rounded break-all">{mcpServer.url}</code>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
+                  <div style={{ paddingTop: '12px', borderTop: '1px solid var(--grid)' }}>
+                    <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+                      {t('gateway.all_tools')} ({(currentModalServer.tools || []).length})
                     </div>
-                  )}
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button color="primary" size="sm" onPress={() => setIsRoutingModalOpen(false)}>
-                  {t('common.close')}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
-
-      <Modal
-        isOpen={isToolsModalOpen}
-        onClose={() => setIsToolsModalOpen(false)}
-        size="2xl"
-        scrollBehavior="inside"
-      >
-        <ModalContent>
-          {() => (
-            <>
-              <ModalHeader className="flex flex-col gap-1">
-                {currentModalServer?.name} - {t('gateway.tools')}
-              </ModalHeader>
-              <ModalBody>
-                {currentModalServer?.servers && currentModalServer.servers.length > 0 && (
-                  <div className="space-y-6">
-                    <div>
-                      <h4 className="text-sm font-semibold mb-2">{t('gateway.enabled_tools')}</h4>
-                      <div className="flex flex-wrap gap-1">
-                        {(currentModalServer.servers[0].allowedTools ?? []).map((tool: string) => (
-                          <Chip
-                            key={tool}
-                            variant="flat"
-                            color="success"
-                            size="sm"
-                            className="truncate cursor-pointer hover:opacity-80 select-none"
-                            onClick={() => handleCopyToClipboard(tool)}
-                            aria-label={`${t('common.copy')} ${tool}`}
+                    <div className="chips">
+                      {(currentModalServer.tools || []).map((tool) => {
+                        const toolConfig = tool as import('@/types/gateway').ToolConfig;
+                        return (
+                          <button
+                            key={toolConfig.name}
+                            type="button"
+                            className="chip clickable"
+                            onClick={() => handleCopyToClipboard(toolConfig.name)}
+                            title={`${t('common.copy')} ${toolConfig.name}`}
                           >
-                            {tool}
-                          </Chip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-4 pt-4 border-t">
-                      <h4 className="text-sm font-semibold mb-2">{t('gateway.all_tools')}</h4>
-                      <div className="flex flex-wrap gap-1">
-                        {(currentModalServer.tools || []).map((tool) => {
-                          const toolConfig = tool as import('@/types/gateway').ToolConfig;
-                          return (
-                            <Chip
-                              key={toolConfig.name}
-                              variant="flat"
-                              color="default"
-                              size="sm"
-                              className="truncate cursor-pointer hover:opacity-80 select-none"
-                              onClick={() => handleCopyToClipboard(toolConfig.name)}
-                              aria-label={`${t('common.copy')} ${toolConfig.name}`}
-                            >
-                              {toolConfig.name}
-                            </Chip>
-                          );
-                        })}
-                      </div>
+                            {toolConfig.name}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                )}
-              </ModalBody>
-              <ModalFooter>
-                <Button color="primary" size="sm" onPress={() => setIsToolsModalOpen(false)}>
-                  {t('common.close')}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+                </div>
+              )}
 
-      <Modal
-        isOpen={isDeleteModalOpen}
-        onOpenChange={() => {
-          setIsDeleteModalOpen(false);
-          setServerToDelete(null);
-        }}
-      >
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>{t('gateway.delete')}</ModalHeader>
-              <ModalBody>
-                <p>{t('gateway.confirm_delete', { name: serverToDelete?.name })}</p>
-              </ModalBody>
-              <ModalFooter>
-                <Button color="danger" variant="light" onPress={onClose}>
+              <div className="dialog-actions">
+                <button type="button" className="primary" onClick={() => setIsToolsModalOpen(false)}>
+                  {t('common.close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {isDeleteModalOpen && (
+        <div
+          className="h5i-backdrop"
+          onClick={() => {
+            setIsDeleteModalOpen(false);
+            setServerToDelete(null);
+          }}
+        >
+          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="dialog-body">
+              <div className="dialog-head">
+                <h2>{t('gateway.delete')}</h2>
+                <button
+                  type="button"
+                  className="small ghost icon"
+                  aria-label={t('common.close')}
+                  onClick={() => {
+                    setIsDeleteModalOpen(false);
+                    setServerToDelete(null);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+              <p>{t('gateway.confirm_delete', { name: serverToDelete?.name })}</p>
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDeleteModalOpen(false);
+                    setServerToDelete(null);
+                  }}
+                >
                   {t('common.cancel')}
-                </Button>
-                <Button color="danger" onPress={confirmDelete}>
+                </button>
+                <button type="button" className="danger solid" onClick={confirmDelete}>
                   {t('common.confirm')}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

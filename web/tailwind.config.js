@@ -54,5 +54,58 @@ export default {
       }
     }
   },
-  plugins: [heroui()]
+  plugins: [
+    heroui({
+      themes: {
+        light: {
+          colors: {
+            background: "#f9f9f7",
+            foreground: "#0b0b0b",
+            content1: "#fcfcfb",
+            content2: "#f0efec",
+            primary: {
+              DEFAULT: "#256abf",
+              foreground: "#ffffff",
+            },
+            danger: {
+              DEFAULT: "#d03b3b",
+              foreground: "#ffffff",
+            },
+            success: {
+              DEFAULT: "#0ca30c",
+              foreground: "#ffffff",
+            },
+            warning: {
+              DEFAULT: "#fab219",
+              foreground: "#0b0b0b",
+            },
+          },
+        },
+        dark: {
+          colors: {
+            background: "#0d0d0d",
+            foreground: "#f0efec",
+            content1: "#1a1a19",
+            content2: "#242423",
+            primary: {
+              DEFAULT: "#3987e5",
+              foreground: "#0b0b0b",
+            },
+            danger: {
+              DEFAULT: "#d03b3b",
+              foreground: "#ffffff",
+            },
+            success: {
+              DEFAULT: "#0ca30c",
+              foreground: "#ffffff",
+            },
+            warning: {
+              DEFAULT: "#fab219",
+              foreground: "#0b0b0b",
+            },
+          },
+        },
+      },
+    }),
+  ],
 };

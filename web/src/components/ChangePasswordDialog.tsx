@@ -1,13 +1,9 @@
-import { Button, Input, ModalContent, ModalHeader, ModalBody, ModalFooter, Modal } from "@heroui/react";
 import axios from 'axios';
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-
 
 import api from '../services/api';
 import { toast } from '../utils/toast';
-
-import LocalIcon from './LocalIcon';
 
 interface ChangePasswordDialogProps {
   isOpen: boolean;
@@ -21,7 +17,10 @@ export function ChangePasswordDialog({ isOpen, onOpenChange }: ChangePasswordDia
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async () => {
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (newPassword !== confirmPassword) {
       toast.error(t('auth.password_mismatch'));
       return;
@@ -35,7 +34,6 @@ export function ChangePasswordDialog({ isOpen, onOpenChange }: ChangePasswordDia
       });
       toast.success(t('auth.password_change_success'));
       onOpenChange();
-      // Clear form
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -51,46 +49,52 @@ export function ChangePasswordDialog({ isOpen, onOpenChange }: ChangePasswordDia
   };
 
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange}>
-      <ModalContent>
-        <ModalHeader>{t('auth.change_password')}</ModalHeader>
-        <ModalBody>
-          <div className="flex flex-col gap-4">
-            <Input
-              label={t('auth.current_password')}
-              type="password"
-              placeholder={t('auth.current_password_placeholder')}
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              startContent={<LocalIcon icon="lucide:lock" className="text-default-400" />}
-            />
-            <Input
-              label={t('auth.new_password')}
-              type="password"
-              placeholder={t('auth.new_password_placeholder')}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              startContent={<LocalIcon icon="lucide:lock" className="text-default-400" />}
-            />
-            <Input
-              label={t('auth.confirm_password')}
-              type="password"
-              placeholder={t('auth.confirm_password_placeholder')}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              startContent={<LocalIcon icon="lucide:lock" className="text-default-400" />}
-            />
+    <div className="h5i-backdrop" onClick={onOpenChange}>
+      <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <form onSubmit={handleSubmit}>
+          <h2>{t('auth.change_password')}</h2>
+          <div className="stack" style={{ gap: '12px' }}>
+            <label className="field">
+              <span>{t('auth.current_password')}</span>
+              <input
+                type="password"
+                required
+                placeholder={t('auth.current_password_placeholder')}
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>{t('auth.new_password')}</span>
+              <input
+                type="password"
+                required
+                placeholder={t('auth.new_password_placeholder')}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>{t('auth.confirm_password')}</span>
+              <input
+                type="password"
+                required
+                placeholder={t('auth.confirm_password_placeholder')}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </label>
           </div>
-        </ModalBody>
-        <ModalFooter>
-          <Button color="danger" variant="light" onPress={onOpenChange}>
-            {t('common.cancel')}
-          </Button>
-          <Button color="primary" onPress={handleSubmit} isLoading={loading}>
-            {t('auth.confirm_change')}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+          <div className="dialog-actions">
+            <button type="button" onClick={onOpenChange}>
+              {t('common.cancel')}
+            </button>
+            <button type="submit" className="primary" disabled={loading}>
+              {loading ? t('common.loading') : t('auth.confirm_change')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
