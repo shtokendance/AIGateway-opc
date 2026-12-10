@@ -1054,7 +1054,14 @@ for line in sys.stdin:
                 prefix: "/ta/rest".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: None, // auto JWT because tenant-a has secret
+                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
+            },
+            RouterConfig {
+                server: "rest-a".into(),
+                prefix: "/ta/noauth".into(),
+                sse_prefix: None,
+                cors: None,
+                auth: None, // no auth enabled on router, even though tenant-a has a JWT secret
             },
             RouterConfig {
                 server: "rest-a".into(),
@@ -1068,14 +1075,14 @@ for line in sys.stdin:
                 prefix: "/ta/proxy".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: None,
+                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
             },
             RouterConfig {
                 server: "stdio-a".into(),
                 prefix: "/ta/stdio".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: None,
+                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
             },
         ],
         servers: vec![ServerConfig {
@@ -1121,7 +1128,7 @@ for line in sys.stdin:
             prefix: "/tb/rest".into(),
             sse_prefix: None,
             cors: None,
-            auth: None,
+            auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
         }],
         servers: vec![ServerConfig {
             name: "rest-b".into(),
@@ -1257,6 +1264,20 @@ for line in sys.stdin:
         .await
         .unwrap();
     assert_eq!(r_cross.status(), 401);
+
+    // auth: None does NOT enforce JWT even when tenant-a has a JWT secret configured
+    let r_noauth_init = client.post(format!("{base}/ta/noauth/mcp")).json(&init_body).send().await.unwrap();
+    assert_eq!(r_noauth_init.status(), 200);
+    let sid_noauth = r_noauth_init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let r_noauth_call = client
+        .post(format!("{base}/ta/noauth/mcp"))
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-session-id", &sid_noauth)
+        .json(&call_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_noauth_call.status(), 200);
 
     // auth.mode: none bypasses tenant-a JWT requirement even for `tools/call`
     let r_pub_init = client.post(format!("{base}/ta/public/mcp")).json(&init_body).send().await.unwrap();

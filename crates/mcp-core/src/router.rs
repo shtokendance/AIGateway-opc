@@ -247,8 +247,8 @@ async fn dispatch_mcp(
                     }
                     mode => {
                         let explicit_jwt = mode.is_some_and(|m| m.eq_ignore_ascii_case("jwt"));
-                        let tenant_secret = state.tenant_auth.get_secret(&ep.tenant);
-                        if explicit_jwt || tenant_secret.is_some() {
+                        if explicit_jwt {
+                            let tenant_secret = state.tenant_auth.get_secret(&ep.tenant);
                             let require_jwt = jwt_required_for_request(&method, &suffix, &body);
                             let token_opt = extract_bearer_token(&headers).map(ToOwned::to_owned).or_else(|| {
                                 if method == Method::GET && suffix == "/sse" {
@@ -1593,5 +1593,143 @@ fn apply_cors(headers: &mut HeaderMap, cors: Option<&CORSConfig>, req_origin: Op
             HeaderName::from_static("access-control-allow-credentials"),
             HeaderValue::from_static("true"),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcp_config::mcp::{AuthConfig, MCPConfig, RouterConfig, ServerConfig, ToolConfig};
+    use mcp_store::state::{HotState, StateSnapshot};
+    use mcp_store::tenant_auth::TenantAuthState;
+    use serde_json::json;
+    use std::collections::HashMap;
+    use tokio::net::TcpListener;
+
+    use crate::acl::InternalNetworkAcl;
+    use crate::executor::HttpExecutor;
+
+    #[tokio::test]
+    async fn router_without_auth_does_not_enforce_tenant_jwt_secret() {
+        let mut secrets = HashMap::new();
+        secrets.insert("tenant-a".to_string(), "super-secret-key".to_string());
+        let tenant_auth = TenantAuthState::new(secrets);
+
+        let cfg = MCPConfig {
+            name: "svc".into(),
+            tenant: "tenant-a".into(),
+            routers: vec![
+                RouterConfig {
+                    server: "srv".into(),
+                    prefix: "/ta/noauth".into(),
+                    sse_prefix: None,
+                    cors: None,
+                    auth: None,
+                },
+                RouterConfig {
+                    server: "srv".into(),
+                    prefix: "/ta/jwt".into(),
+                    sse_prefix: None,
+                    cors: None,
+                    auth: Some(AuthConfig {
+                        mode: "jwt".into(),
+                        ..Default::default()
+                    }),
+                },
+            ],
+            servers: vec![ServerConfig {
+                name: "srv".into(),
+                description: String::new(),
+                version: String::new(),
+                allowed_tools: vec!["t1".into()],
+                config: BTreeMap::new(),
+            }],
+            tools: vec![ToolConfig {
+                name: "t1".into(),
+                method: "GET".into(),
+                endpoint: "http://127.0.0.1:1/unreachable".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let hot = HotState::new(StateSnapshot::build(&[cfg]));
+        let state = GatewayAppState::new(hot, HttpExecutor::new(InternalNetworkAcl::disabled()).unwrap())
+            .with_tenant_auth(tenant_auth);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, gateway_router(state)).await;
+        });
+
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+        let init_body = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+        });
+        let call_body = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "t1", "arguments": {} }
+        });
+
+        // Initialize anonymous session on /ta/noauth (auth: None, even though tenant-a has a JWT secret)
+        let init_resp = client
+            .post(format!("{base}/ta/noauth/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .json(&init_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(init_resp.status(), 200);
+        let sid_noauth = init_resp
+            .headers()
+            .get("mcp-session-id")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        // tools/call on auth: None route WITHOUT token must NOT return 401
+        let resp_noauth = client
+            .post(format!("{base}/ta/noauth/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-session-id", &sid_noauth)
+            .json(&call_body)
+            .send()
+            .await
+            .unwrap();
+        assert_ne!(resp_noauth.status().as_u16(), 401);
+
+        // tools/call on auth.mode: jwt route WITHOUT token MUST return 401
+        let init_jwt_resp = client
+            .post(format!("{base}/ta/jwt/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .json(&init_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(init_jwt_resp.status(), 200);
+        let sid_jwt = init_jwt_resp
+            .headers()
+            .get("mcp-session-id")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        let resp_jwt = client
+            .post(format!("{base}/ta/jwt/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-session-id", &sid_jwt)
+            .json(&call_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_jwt.status().as_u16(), 401);
     }
 }
