@@ -21,7 +21,7 @@ import {
   Textarea,
   Tooltip,
 } from '@heroui/react';
-import { Check, Copy, Eye, EyeOff, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { Building2, Check, Copy, Eye, EyeOff, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -202,7 +202,13 @@ export function TenantManagement() {
   };
 
   const [statusFilter, setStatusFilter] = React.useState<'all' | 'active' | 'inactive'>('all');
-  const visibleTenants = tenants.filter((tn) => statusFilter === 'all' || (statusFilter === 'active' ? tn.isActive : !tn.isActive));
+  const [tenantQuery, setTenantQuery] = React.useState('');
+  const q = tenantQuery.trim().toLowerCase();
+  const visibleTenants = tenants.filter(
+    (tn) =>
+      (statusFilter === 'all' || (statusFilter === 'active' ? tn.isActive : !tn.isActive)) &&
+      (!q || tn.name.toLowerCase().includes(q) || tn.prefix.toLowerCase().includes(q) || (tn.description || '').toLowerCase().includes(q)),
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -243,23 +249,42 @@ export function TenantManagement() {
             <h2 className="text-lg font-medium tracking-tight text-foreground">{t('tenants.title')}</h2>
             <span className="text-sm text-default-400 tabular-nums">{visibleTenants.length}</span>
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-full bg-[#f4f4f7] dark:bg-zinc-900">
-            {([
-              { key: 'all', label: t('common.all'), count: tenants.length },
-              { key: 'active', label: t('tenants.status_enabled'), count: tenants.filter((tn) => tn.isActive).length },
-              { key: 'inactive', label: t('tenants.status_disabled'), count: tenants.filter((tn) => !tn.isActive).length },
-            ] as const).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setStatusFilter(opt.key)}
-                className={`h-7 px-3 rounded-full text-xs font-medium transition-colors ${
-                  statusFilter === opt.key ? 'bg-white dark:bg-zinc-800 text-foreground shadow-sm' : 'text-default-500 hover:text-foreground'
-                }`}
-              >
-                {opt.label} <span className="tabular-nums opacity-70">{opt.count}</span>
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-[#f4f4f7] dark:bg-zinc-900">
+              {([
+                { key: 'all', label: t('common.all'), count: tenants.length },
+                { key: 'active', label: t('tenants.status_enabled'), count: tenants.filter((tn) => tn.isActive).length },
+                { key: 'inactive', label: t('tenants.status_disabled'), count: tenants.filter((tn) => !tn.isActive).length },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.key)}
+                  className={`h-7 px-3 rounded-full text-xs font-medium transition-colors ${
+                    statusFilter === opt.key ? 'bg-white dark:bg-zinc-800 text-foreground shadow-sm' : 'text-default-500 hover:text-foreground'
+                  }`}
+                >
+                  {opt.label} <span className="tabular-nums opacity-70">{opt.count}</span>
+                </button>
+              ))}
+            </div>
+            <Input
+              size="sm"
+              variant="bordered"
+              radius="full"
+              isClearable
+              aria-label={t('common.search')}
+              placeholder={t('tenants.name')}
+              value={tenantQuery}
+              onValueChange={setTenantQuery}
+              onClear={() => setTenantQuery('')}
+              className="w-40"
+              classNames={{
+                inputWrapper: 'h-9 min-h-9 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none',
+                input: 'text-[13px]',
+              }}
+              startContent={<Search className="w-3.5 h-3.5 text-default-400" />}
+            />
           </div>
         </CardHeader>
         {loading ? (
@@ -282,35 +307,35 @@ export function TenantManagement() {
           }}
         >
           <TableHeader>
-            <TableColumn width={92}>{t('tenants.name')}</TableColumn>
-            <TableColumn width={104}>{t('tenants.prefix')}</TableColumn>
-            <TableColumn>{t('tenants.description')}</TableColumn>
-            <TableColumn width={100}>{t('tenants.jwt_auth')}</TableColumn>
-            <TableColumn width={104}>{t('tenants.status')}</TableColumn>
-            <TableColumn width={118}>{t('tenants.created_at')}</TableColumn>
-            <TableColumn width={164} align="end">{t('tenants.actions')}</TableColumn>
+            <TableColumn width="32%">{t('tenants.name')}</TableColumn>
+            <TableColumn width="16%">{t('tenants.prefix')}</TableColumn>
+            <TableColumn width="15%" className="hidden md:table-cell whitespace-nowrap">{t('tenants.jwt_auth')}</TableColumn>
+            <TableColumn width="13%" className="whitespace-nowrap">{t('tenants.status')}</TableColumn>
+            <TableColumn width="14%" className="hidden xl:table-cell whitespace-nowrap">{t('tenants.created_at')}</TableColumn>
+            <TableColumn width={176} align="end">{t('tenants.actions')}</TableColumn>
           </TableHeader>
           <TableBody>
             {visibleTenants.map((tenant) => (
               <TableRow key={tenant.id}>
                 <TableCell>
-                  <span className="block truncate text-sm font-medium text-foreground" title={tenant.name}>
-                    {tenant.name}
-                  </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl border border-black/[0.04] bg-lavender-soft text-lavender-ink flex items-center justify-center shrink-0">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="text-sm font-medium text-foreground truncate" title={tenant.name}>
+                        {tenant.name}
+                      </span>
+                      <span className="text-xs text-default-500 truncate" title={tenant.description || ''}>
+                        {tenant.description || t('tenants.no_description')}
+                      </span>
+                    </div>
+                  </div>
                 </TableCell>
                 <TableCell>
                   <Code size="sm" className="max-w-full truncate text-[11px] bg-lavender-soft text-lavender-ink">{tenant.prefix}</Code>
                 </TableCell>
-                <TableCell>
-                  {tenant.description ? (
-                    <span className="block truncate text-xs text-default-500" title={tenant.description}>
-                      {tenant.description}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-default-400">{t('tenants.no_description')}</span>
-                  )}
-                </TableCell>
-                <TableCell>
+                <TableCell className="hidden md:table-cell">
                   <div className="inline-flex items-center gap-1.5">
                     <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${tenant.hasJwtSecret ? 'bg-lavender-soft text-lavender-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
                       {tenant.hasJwtSecret ? t('tenants.jwt_enabled') : t('tenants.jwt_disabled')}
@@ -340,7 +365,7 @@ export function TenantManagement() {
                     {tenant.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-xs text-default-500">
+                <TableCell className="hidden xl:table-cell whitespace-nowrap text-xs text-default-500">
                   {new Date(tenant.createdAt).toLocaleDateString()}
                 </TableCell>
                 <TableCell>

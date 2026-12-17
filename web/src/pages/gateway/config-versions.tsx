@@ -370,8 +370,8 @@ export function ConfigVersionsPage() {
             <TableColumn width={72} className="hidden lg:table-cell">{t('mcp.configVersions.created_by')}</TableColumn>
             <TableColumn width={132} className="hidden lg:table-cell">{t('mcp.configVersions.created_at')}</TableColumn>
             <TableColumn width={76} className="hidden xl:table-cell">{t('mcp.configVersions.action_type')}</TableColumn>
-            <TableColumn width={96}>{t('mcp.configVersions.active')}</TableColumn>
-            <TableColumn width={252} align="end">{t('mcp.configVersions.actions')}</TableColumn>
+            <TableColumn width={104} className="whitespace-nowrap">{t('mcp.configVersions.active')}</TableColumn>
+            <TableColumn width={276} align="end">{t('mcp.configVersions.actions')}</TableColumn>
           </TableHeader>
           <TableBody>
             {groupedRows.map(({ record, isHistory, isGroupStart }) => (

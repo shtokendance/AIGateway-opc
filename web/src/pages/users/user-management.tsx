@@ -272,9 +272,9 @@ export function UserManagement() {
           }}
         >
           <TableHeader>
-            <TableColumn width={180}>{t('users.username')}</TableColumn>
-            <TableColumn width={90}>{t('users.role')}</TableColumn>
-            <TableColumn width={100}>{t('users.status')}</TableColumn>
+            <TableColumn width="28%">{t('users.username')}</TableColumn>
+            <TableColumn width="15%" className="whitespace-nowrap">{t('users.role')}</TableColumn>
+            <TableColumn width="15%" className="whitespace-nowrap">{t('users.status')}</TableColumn>
             <TableColumn>{t('users.created_at')}</TableColumn>
             <TableColumn width={170} align="end">{t('users.actions')}</TableColumn>
           </TableHeader>
@@ -294,12 +294,12 @@ export function UserManagement() {
                   </div>
                 </TableCell>
                 <TableCell>
-                  <span className={`inline-flex items-center h-6 px-2.5 rounded-full text-xs font-medium ${user.role === 'admin' ? 'bg-[#18181b] text-white' : 'bg-lavender-soft text-lavender-ink'}`}>
+                  <span className={`inline-flex items-center h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${user.role === 'admin' ? 'bg-[#18181b] text-white' : 'bg-lavender-soft text-lavender-ink'}`}>
                     {user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
                   </span>
                 </TableCell>
                 <TableCell>
-                  <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium ${user.isActive ? 'bg-lime text-lime-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
+                  <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${user.isActive ? 'bg-lime text-lime-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${user.isActive ? 'bg-lime-ink' : 'bg-default-400'}`} />
                     {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
                   </span>
