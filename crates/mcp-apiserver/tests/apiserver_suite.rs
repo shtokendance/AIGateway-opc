@@ -112,7 +112,7 @@ async fn apiserver_matches_unla_web_contract() {
     );
 
     // 2. Create config with application/yaml (matching unla/web api.ts)
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let create_resp = client
         .post(format!("{base}/api/mcp/configs"))
         .bearer_auth(token)
@@ -922,7 +922,7 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
     );
 
     // 2. Runtime i18n TOML loader against real `unla/configs/i18n`
-    let parsed_en = parse_unla_i18n_toml(include_str!("../../../../unla/configs/i18n/en.toml"));
+    let parsed_en = parse_unla_i18n_toml(include_str!("../../../configs/i18n/en.toml"));
     assert_eq!(
         parsed_en.get("ErrorNamespacePermissionError").map(String::as_str),
         Some("User does not have permission to configure namespace")
@@ -978,7 +978,7 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
         .unwrap();
     let token = login["token"].as_str().unwrap();
 
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let create_res = client
         .post(format!("{base}/api/mcp/configs"))
         .bearer_auth(token)
