@@ -15,7 +15,7 @@ use tokio::net::TcpListener;
 
 enum CliAction {
     Run {
-        opts: ServerOptions,
+        opts: Box<ServerOptions>,
         conf_path: Option<PathBuf>,
         port_override: Option<u16>,
         pid_override: Option<PathBuf>,
@@ -331,7 +331,7 @@ fn parse_args() -> Result<CliAction, String> {
         });
 
     Ok(CliAction::Run {
-        opts,
+        opts: Box::new(opts),
         conf_path,
         port_override,
         pid_override,

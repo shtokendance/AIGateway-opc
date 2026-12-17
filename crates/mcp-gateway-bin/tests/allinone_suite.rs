@@ -509,15 +509,30 @@ async fn allinone_tenant_jwt_management_masking_hot_rotation_and_db_migration() 
         ..Default::default()
     };
 
-    let mut api_cfg = ApiServerAppConfig::default();
-    api_cfg.database = db_cfg.clone();
-    api_cfg.storage.storage_type = "db".into();
-    api_cfg.storage.database = db_cfg.clone();
+    let api_cfg = ApiServerAppConfig {
+        database: db_cfg.clone(),
+        storage: mcp_config::app::StorageConfig {
+            storage_type: "db".into(),
+            database: db_cfg.clone(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
 
-    let mut gw_cfg = GatewayAppConfig::default();
-    gw_cfg.storage.storage_type = "db".into();
-    gw_cfg.storage.database = db_cfg.clone();
-    gw_cfg.tool_access.internal_network.enabled = Some(false);
+    let gw_cfg = GatewayAppConfig {
+        storage: mcp_config::app::StorageConfig {
+            storage_type: "db".into(),
+            database: db_cfg.clone(),
+            ..Default::default()
+        },
+        tool_access: mcp_config::app::ToolAccessConfig {
+            internal_network: mcp_config::app::InternalNetworkAccessConfig {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        },
+        ..Default::default()
+    };
 
     let opts = ServerOptions {
         mode: RunMode::AllInOne,

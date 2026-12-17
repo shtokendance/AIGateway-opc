@@ -346,7 +346,7 @@ for line in sys.stdin:
         ..Default::default()
     };
 
-    let hot = HotState::new(StateSnapshot::build(&[cfg.clone()]));
+    let hot = HotState::new(StateSnapshot::build(std::slice::from_ref(&cfg)));
     let exec = HttpExecutor::new(InternalNetworkAcl::disabled()).unwrap();
     let gw_state = GatewayAppState::new(hot.clone(), exec).with_tenant_auth(tenant_auth);
     let gw_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
