@@ -108,7 +108,8 @@ export function RouterConfig({
             <Button
               size="sm"
               color="primary"
-              variant="flat"
+          radius="full"
+          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('allowOrigins', originInput);
@@ -131,6 +132,7 @@ export function RouterConfig({
           </div>
           <Input
             size="sm"
+            variant="bordered"
             placeholder={t('gateway.origin_placeholder')}
             value={originInput}
             onChange={(e) => setOriginInput(e.target.value)}
@@ -160,7 +162,9 @@ export function RouterConfig({
           </div>
           <Select
             size="sm"
+            variant="bordered"
             id={`method-select-${index}`}
+            placeholder={t('gateway.http_method')}
             aria-label={t('gateway.http_method')}
             onChange={(e) => addCorsItem('allowMethods', e.target.value)}
           >
@@ -176,7 +180,8 @@ export function RouterConfig({
             <Button
               size="sm"
               color="primary"
-              variant="flat"
+          radius="full"
+          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('allowHeaders', headerInput);
@@ -199,6 +204,7 @@ export function RouterConfig({
           </div>
           <Input
             size="sm"
+            variant="bordered"
             placeholder={t('gateway.header_placeholder')}
             value={headerInput}
             onChange={(e) => setHeaderInput(e.target.value)}
@@ -227,7 +233,8 @@ export function RouterConfig({
             <Button
               size="sm"
               color="primary"
-              variant="flat"
+          radius="full"
+          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('exposeHeaders', exposeHeaderInput);
@@ -250,6 +257,7 @@ export function RouterConfig({
           </div>
           <Input
             size="sm"
+            variant="bordered"
             placeholder={t('gateway.expose_header_placeholder')}
             value={exposeHeaderInput}
             onChange={(e) => setExposeHeaderInput(e.target.value)}
@@ -289,16 +297,23 @@ export function RouterConfig({
             key={index}
             title={router.prefix || `Router ${index + 1}`}
             subtitle={router.server}
+            classNames={{
+              base: 'border border-divider shadow-sm',
+            }}
             startContent={
               <LocalIcon icon="lucide:route"
-                className="text-primary-500"
+                className="text-default-500"
               />
             }
           >
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4 pb-2">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
+                  size="sm"
+                  variant="bordered"
+                  labelPlacement="outside"
                   label={t('gateway.prefix')}
+                  placeholder="/example"
                   value={(router.prefix || "").replace(selectedTenant?.prefix || "", "")}
                   startContent={
                     <div className="pointer-events-none flex items-center">
@@ -312,25 +327,28 @@ export function RouterConfig({
                   }}
                 />
                 <Select
+                  size="sm"
+                  variant="bordered"
+                  labelPlacement="outside"
                   label={t('gateway.server')}
                   selectedKeys={router.server ? [router.server] : []}
                   aria-label={t('gateway.server')}
+                  items={[
+                    ...(parsedConfig?.servers || []).map((server) => ({ name: server.name })),
+                    ...(parsedConfig?.mcpServers || []).map((server) => ({ name: server.name })),
+                  ]}
                   onChange={(e) => updateRouter(index, 'server', e.target.value)}
                 >
-                  <>
-                    {(parsedConfig?.servers || []).map(server => (
-                      <SelectItem key={server.name} textValue={server.name}>
-                        {server.name}
-                      </SelectItem>
-                    ))}
-                    {(parsedConfig?.mcpServers || []).map(server => (
-                      <SelectItem key={server.name} textValue={server.name}>
-                        {server.name}
-                      </SelectItem>
-                    ))}
-                  </>
+                  {(server) => (
+                    <SelectItem key={server.name} textValue={server.name}>
+                      {server.name}
+                    </SelectItem>
+                  )}
                 </Select>
                 <Input
+                  size="sm"
+                  variant="bordered"
+                  labelPlacement="outside"
                   label={t('gateway.sse_prefix')}
                   value={(router.ssePrefix || "")}
                   onChange={(e) => {
@@ -342,7 +360,7 @@ export function RouterConfig({
               </div>
 
               {/* CORS配置部分 */}
-              <div className="bg-content1 p-4 rounded-medium border border-content2">
+              <div className="bg-content2/40 p-4 rounded-large border border-divider">
                 <div className="flex items-center gap-2 mb-4">
                   <Switch
                     size="sm"
@@ -406,9 +424,12 @@ export function RouterConfig({
                 </div>
 
                 {router.auth && (
-                  <div className="pl-6 space-y-3">
+                  <div className="pl-6 flex flex-col gap-3">
                     <Select
                       size="sm"
+                      variant="bordered"
+                      labelPlacement="outside"
+                      disallowEmptySelection
                       label={t('gateway.auth_mode')}
                       selectedKeys={[router.auth.mode || 'oauth2']}
                       aria-label={t('gateway.auth_mode')}
@@ -442,7 +463,7 @@ export function RouterConfig({
                     </Select>
 
                     {(router.auth.mode || 'oauth2') === 'jwt' && (
-                      <div className="rounded-medium border border-content2 bg-content1 p-3 space-y-2">
+                      <div className="rounded-large border border-divider bg-content2/40 p-3.5 space-y-2">
                         <Checkbox
                           size="sm"
                           isSelected={
@@ -478,7 +499,7 @@ export function RouterConfig({
                         </p>
                         <div className="flex flex-wrap gap-1 pl-6">
                           {BENLAI_CLAIM_HEADERS.map(([key]) => (
-                            <Chip key={key} size="sm" variant="flat" color="primary" className="h-5 text-xs">
+                            <Chip key={key} size="sm" variant="flat" className="h-5 text-xs font-mono">
                               {key}
                             </Chip>
                           ))}
@@ -491,9 +512,9 @@ export function RouterConfig({
 
               <div className="flex justify-end">
                 <Button
-                  color="danger"
-                  variant="flat"
+                  variant="light"
                   size="sm"
+                  className="text-default-500 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
                   startContent={<LocalIcon icon="lucide:trash-2" />}
                   onPress={() => {
                     const targetRouter = routers[index];
@@ -517,7 +538,8 @@ export function RouterConfig({
       <div className="flex justify-center">
         <Button
           color="primary"
-          variant="flat"
+          radius="full"
+          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
           startContent={<LocalIcon icon="lucide:plus" />}
           onPress={() => {
             const updatedRouters = [...routers];

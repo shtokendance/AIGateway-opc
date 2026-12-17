@@ -1,9 +1,11 @@
+import { Button, Card, CardBody, Chip, Code } from '@heroui/react';
+import { AlertCircle, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useParams, useNavigate } from 'react-router-dom';
-
-import LocalIcon from '../../components/LocalIcon';
+import { useNavigate, useParams } from 'react-router-dom';
 
 import CapabilitiesViewer from './components/CapabilitiesViewer';
+
+import { PRO_BUTTON, PRO_CARD } from '@/utils/ui';
 
 export default function CapabilitiesPage() {
   const { t } = useTranslation();
@@ -12,42 +14,65 @@ export default function CapabilitiesPage() {
 
   if (!tenant || !serverName) {
     return (
-      <div className="stack">
-        <div className="alert">
-          <div>{t('errors.server_error')}</div>
+      <div className="space-y-4">
+        <div
+          role="alert"
+          className="flex items-center gap-2.5 rounded-medium border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{t('errors.server_error')}</span>
         </div>
         <div>
-          <button type="button" className="primary" onClick={() => navigate('/gateway')}>
+          <Button color="primary" onPress={() => navigate('/gateway')}>
             {t('common.back')}
-          </button>
+          </Button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="stack">
-      <div className="page-head">
-        <h1>{t('capabilities.mcp_service_capabilities')}</h1>
-        <div className="row">
-          <span className="chip accent">MCP</span>
-          <button type="button" className="small" onClick={() => navigate('/gateway')}>
-            <LocalIcon icon="lucide:chevron-left" width={15} height={15} />
-            {t('common.back')}
-          </button>
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              {t('capabilities.mcp_service_capabilities')}
+            </h1>
+            <Chip size="sm" variant="flat" className="font-mono text-xs">
+              MCP
+            </Chip>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-default-500 mt-1.5">
+            <span>
+              {t('capabilities.service_name')}: <Code size="sm">{serverName}</Code>
+            </span>
+            <span>·</span>
+            <span>
+              {t('capabilities.tenant')}: <Code size="sm">{tenant}</Code>
+            </span>
+            <span>·</span>
+            <span>{t('capabilities.mcp_service_description')}</span>
+          </div>
         </div>
-        <div className="sub">
-          {t('capabilities.service_name')}: <code>{serverName}</code>
-          {' · '}
-          {t('capabilities.tenant')}: <code>{tenant}</code>
-          {' · '}
-          {t('capabilities.mcp_service_description')}
-        </div>
+
+        <Button
+          size="sm"
+          variant="flat"
+          radius="full"
+          className={PRO_BUTTON.secondary}
+          startContent={<ChevronLeft className="w-4 h-4" />}
+          onPress={() => navigate('/gateway')}
+        >
+          {t('common.back')}
+        </Button>
       </div>
 
-      <section className="card">
-        <CapabilitiesViewer tenant={tenant} serverName={serverName} />
-      </section>
+      <Card shadow="none" className={PRO_CARD}>
+        <CardBody className="p-5">
+          <CapabilitiesViewer tenant={tenant} serverName={serverName} />
+        </CardBody>
+      </Card>
     </div>
   );
 }

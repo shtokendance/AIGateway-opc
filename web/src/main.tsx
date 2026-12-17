@@ -153,9 +153,9 @@ const fetchRuntimeConfig = async () => {
   const appTitle = window.RUNTIME_CONFIG.title || defaultRuntimeConfig.title;
   const appLogo = window.RUNTIME_CONFIG.logo || defaultRuntimeConfig.logo;
   document.title = appTitle;
-  const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const iconLink = document.querySelector('link[rel="icon"]');
   if (iconLink && appLogo) {
-    iconLink.href = appLogo;
+    iconLink.setAttribute('href', appLogo);
   }
 
   // Render the main application using the existing root
@@ -167,7 +167,7 @@ const fetchRuntimeConfig = async () => {
     <React.StrictMode>
       <HeroUIProvider>
         <ToastProvider placement="bottom-right" />
-        <div className="min-h-screen text-foreground bg-background">
+        <div className="min-h-screen bg-background text-foreground antialiased">
           <App />
         </div>
       </HeroUIProvider>

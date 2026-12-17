@@ -2,6 +2,7 @@ import {
   Button,
   Card,
   CardBody,
+  Checkbox,
   Chip,
   Input,
   Modal,
@@ -9,6 +10,8 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
+  Select,
+  SelectItem,
   Spinner,
   useDisclosure,
   Dropdown,
@@ -16,7 +19,6 @@ import {
   DropdownMenu,
   DropdownItem,
   Code,
-  Divider,
   Tabs,
   Tab
 } from '@heroui/react';
@@ -41,7 +43,9 @@ import type {
   Resource,
   ResourceTemplate
 } from '@/types/mcp';
+import {FAST_MODAL_PROPS, getFastModalClassNames} from '@/utils/modal';
 import {toast} from '@/utils/toast';
+import {PRO_BUTTON, PRO_CARD, PRO_MODAL_CLASSNAMES} from '@/utils/ui';
 
 // 注册高亮语言
 hljs.registerLanguage('json', json);
@@ -550,59 +554,45 @@ const CapabilityDetailModal: React.FC<CapabilityDetailModalProps> = ({
       onClose={onClose} 
       size="4xl" 
       scrollBehavior="inside"
-      classNames={{
+      {...FAST_MODAL_PROPS}
+      classNames={getFastModalClassNames({
         wrapper: "overflow-hidden",
         base: "max-h-[90vh]",
         body: "p-0",
-      }}
+      })}
     >
       <ModalContent>
-        <ModalHeader className="flex flex-col gap-1 px-6 pt-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-lg ${
-                type === 'tools' ? 'bg-primary-100' :
-                type === 'prompts' ? 'bg-secondary-100' :
-                type === 'resources' ? 'bg-success-100' :
-                type === 'resourceTemplates' ? 'bg-warning-100' : 'bg-default-100'
-              }`}>
-                <LocalIcon 
-                  icon={getCapabilityIcon(type)} 
-                  className={`text-lg ${
-                    type === 'tools' ? 'text-primary-600' :
-                    type === 'prompts' ? 'text-secondary-600' :
-                    type === 'resources' ? 'text-success-600' :
-                    type === 'resourceTemplates' ? 'text-warning-600' : 'text-default-600'
-                  }`} 
+        <ModalHeader className={`${PRO_MODAL_CLASSNAMES.header} flex-col gap-1`}>
+          <div className="flex items-center justify-between w-full">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2 rounded-lg bg-default-100 text-default-600 border border-divider shrink-0">
+                <LocalIcon
+                  icon={getCapabilityIcon(type)}
+                  className="text-lg"
                 />
               </div>
-              <div>
-                <h2 className="text-xl font-semibold">{capability?.name}</h2>
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold truncate">{capability?.name}</h2>
               </div>
             </div>
-            <Chip 
-              variant="flat" 
-              color={getCapabilityColor(type)}
-              className="flex-shrink-0"
+            <Chip
+              variant="flat"
+              className="flex-shrink-0 bg-default-100 text-default-600"
             >
               {t(`capabilities.${type}`)}
             </Chip>
           </div>
         </ModalHeader>
-        
-        <Divider />
-        
-        <ModalBody className="px-6 py-4">
+
+        <ModalBody className={PRO_MODAL_CLASSNAMES.body}>
           {renderDetailContent()}
         </ModalBody>
-        
-        <Divider />
-        
-        <ModalFooter className="px-6 pb-6">
-          <Button variant="flat" onPress={onClose}>
+
+        <ModalFooter className={PRO_MODAL_CLASSNAMES.footer}>
+          <Button variant="flat" radius="full" className={PRO_BUTTON.secondary} onPress={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button color="primary" onPress={onClose}>
+          <Button color="primary" radius="full" className={PRO_BUTTON.primary} onPress={onClose}>
             {t('common.close')}
           </Button>
         </ModalFooter>
@@ -624,22 +614,6 @@ const getCapabilityIcon = (type: CapabilityType): string => {
       return 'lucide:file-code';
     default:
       return 'lucide:box';
-  }
-};
-
-// 获取能力类型颜色
-const getCapabilityColor = (type: CapabilityType): 'primary' | 'secondary' | 'success' | 'warning' | 'default' => {
-  switch (type) {
-    case 'tools':
-      return 'primary';
-    case 'prompts':
-      return 'secondary';
-    case 'resources':
-      return 'success';
-    case 'resourceTemplates':
-      return 'warning';
-    default:
-      return 'default';
   }
 };
 
@@ -881,35 +855,24 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
 
   // 渲染能力卡片
   const renderCapabilityCard = (item: CapabilityItem, type: CapabilityType) => {
-    const color = getCapabilityColor(type);
-    const iconBgClass = color === 'primary' ? 'bg-primary-100' :
-                       color === 'secondary' ? 'bg-secondary-100' :
-                       color === 'success' ? 'bg-success-100' :
-                       color === 'warning' ? 'bg-warning-100' : 'bg-default-100';
-    
-    const iconColorClass = color === 'primary' ? 'text-primary-600' :
-                          color === 'secondary' ? 'text-secondary-600' :
-                          color === 'success' ? 'text-success-600' :
-                          color === 'warning' ? 'text-warning-600' : 'text-default-600';
-
-
     return (
-      <Card 
+      <Card
         key={`${type}-${item.name}`}
-        className={`w-full hover:shadow-md transition-shadow`}
+        shadow="none"
+        className={`${PRO_CARD} w-full hover:border-default-300 transition-colors`}
       >
-        <CardBody className="flex flex-row items-center gap-3 p-4">
-          
+        <CardBody className="flex flex-row items-start gap-3 p-4">
+
           <div className="flex-shrink-0">
-            <div className={`p-2 rounded-lg ${iconBgClass}`}>
-              <LocalIcon 
-                icon={getCapabilityIcon(type)} 
-                className={`text-lg ${iconColorClass}`}
+            <div className="w-9 h-9 rounded-lg bg-default-100 border border-divider flex items-center justify-center text-default-600">
+              <LocalIcon
+                icon={getCapabilityIcon(type)}
+                className="text-base"
               />
             </div>
           </div>
           <div className="flex-grow min-w-0">
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
               <h3 className="font-semibold text-sm break-words flex-shrink-0">
                 <HighlightText
                   text={item.name}
@@ -920,18 +883,17 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
               <Button
                 size="sm"
                 variant="flat"
-                color="primary"
+                radius="full"
                 onPress={() => handleOpenDetail(item, type)}
-                className="h-6 px-2 text-xs"
+                className="h-6 px-2.5 text-xs bg-default-100 text-default-600"
               >
                 {t('capabilities.view_details')}
               </Button>
               <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-                <Chip 
-                  size="sm" 
-                  variant="flat" 
-                  color={color}
-                  className="flex-shrink-0"
+                <Chip
+                  size="sm"
+                  variant="flat"
+                  className="flex-shrink-0 h-5 text-[11px] bg-default-100 text-default-600"
                 >
                   {t(`capabilities.${type}`)}
                 </Chip>
@@ -1170,7 +1132,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
       <div className={`text-center py-8 ${className}`}>
         <LocalIcon icon="lucide:alert-circle" className="text-4xl text-danger-400 mb-2" />
         <p className="text-danger-600 mb-4">{state.error}</p>
-        <Button color="primary" variant="flat" onPress={fetchCapabilities}>
+        <Button color="primary" radius="full" className={PRO_BUTTON.primary} onPress={fetchCapabilities}>
           {t('common.retry')}
         </Button>
       </div>
@@ -1180,9 +1142,9 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
   return (
     <div className={`space-y-4 ${className}`}>
       {state.data?.instructions && (
-        <Card className="p-4 border border-default-200 bg-default-50">
+        <Card shadow="none" className={`${PRO_CARD} p-4`}>
           <div className="flex items-center gap-2 mb-1.5 text-sm font-semibold">
-            <LocalIcon icon="mdi:book-open-page-variant" className="text-primary-600" />
+            <LocalIcon icon="mdi:book-open-page-variant" className="text-default-500" />
             <span>{t('capabilities.instructions', '使用说明 (Instructions)')}</span>
           </div>
           <p className="text-sm text-default-700 whitespace-pre-wrap">{state.data.instructions}</p>
@@ -1193,18 +1155,22 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
         <div className="flex flex-col sm:flex-row gap-4">
           <Input
             placeholder={t('capabilities.search_placeholder')}
+            variant="bordered"
+            radius="full"
             startContent={<LocalIcon icon="lucide:search" className="text-default-400" />}
             value={state.searchTerm}
             onValueChange={handleSearch}
             className="flex-grow"
+            classNames={{ inputWrapper: 'bg-content1 border-divider shadow-none' }}
             isClearable
           />
           <div className="flex gap-2">
             <Button
               variant="flat"
-              startContent={<LocalIcon icon="lucide:search" />}
+              radius="full"
+              className={PRO_BUTTON.secondary}
+              startContent={<LocalIcon icon="lucide:sliders-horizontal" />}
               onPress={() => setAdvancedSearch(prev => ({...prev, enabled: !prev.enabled}))}
-              color={advancedSearch.enabled ? "primary" : "default"}
             >
               {t('capabilities.advanced_search')}
             </Button>
@@ -1220,111 +1186,105 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
                 {t('capabilities.advanced_filters')}
               </h4>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-end">
                 
                 {/* 参数数量筛选 */}
-                <div>
-                  <label className="text-xs text-default-600 mb-1 block">
-                    {t('capabilities.param_count_filter')}
-                  </label>
-                  <select
-                    value={advancedSearch.paramCountFilter}
-                    onChange={(e) => setAdvancedSearch(prev => ({
-                      ...prev,
-                      paramCountFilter: e.target.value as 'all' | 'none' | 'few' | 'many'
-                    }))}
-                    className="w-full px-3 py-2 text-sm border rounded-lg bg-default-50"
-                  >
-                    <option value="all">{t('common.all')}</option>
-                    <option value="none">{t('capabilities.no_params')}</option>
-                    <option value="few">{t('capabilities.few_params')}</option>
-                    <option value="many">{t('capabilities.many_params')}</option>
-                  </select>
-                </div>
+                <Select
+                  label={t('capabilities.param_count_filter')}
+                  labelPlacement="outside"
+                  variant="bordered"
+                  size="sm"
+                  disallowEmptySelection
+                  selectedKeys={[advancedSearch.paramCountFilter]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0];
+                    if (next) {
+                      setAdvancedSearch(prev => ({
+                        ...prev,
+                        paramCountFilter: next as 'all' | 'none' | 'few' | 'many'
+                      }));
+                    }
+                  }}
+                >
+                  <SelectItem key="all">{t('common.all')}</SelectItem>
+                  <SelectItem key="none">{t('capabilities.no_params')}</SelectItem>
+                  <SelectItem key="few">{t('capabilities.few_params')}</SelectItem>
+                  <SelectItem key="many">{t('capabilities.many_params')}</SelectItem>
+                </Select>
                 
                 {/* 服务名称筛选 */}
-                <div>
-                  <label className="text-xs text-default-600 mb-1 block">
-                    {t('capabilities.service_name')}
-                  </label>
-                  <Input
-                    size="sm"
-                    placeholder={serverName}
-                    value={advancedSearch.serverNameFilter}
-                    onValueChange={(value) => setAdvancedSearch(prev => ({
-                      ...prev,
-                      serverNameFilter: value
-                    }))}
-                    className="w-full"
-                    startContent={<LocalIcon icon="lucide:server" className="text-default-400 text-xs" />}
-                  />
-                </div>
+                <Input
+                  size="sm"
+                  variant="bordered"
+                  label={t('capabilities.service_name')}
+                  labelPlacement="outside"
+                  placeholder={serverName}
+                  value={advancedSearch.serverNameFilter}
+                  onValueChange={(value) => setAdvancedSearch(prev => ({
+                    ...prev,
+                    serverNameFilter: value
+                  }))}
+                  className="w-full"
+                  startContent={<LocalIcon icon="lucide:server" className="text-default-400 text-xs" />}
+                />
                 
                 {/* 租户筛选 */}
-                <div>
-                  <label className="text-xs text-default-600 mb-1 block">
-                    {t('capabilities.tenant')}
-                  </label>
-                  <Input
-                    size="sm"
-                    placeholder={tenant}
-                    value={advancedSearch.tenantFilter}
-                    onValueChange={(value) => setAdvancedSearch(prev => ({
-                      ...prev,
-                      tenantFilter: value
-                    }))}
-                    className="w-full"
-                    startContent={<LocalIcon icon="lucide:users" className="text-default-400 text-xs" />}
-                  />
-                </div>
+                <Input
+                  size="sm"
+                  variant="bordered"
+                  label={t('capabilities.tenant')}
+                  labelPlacement="outside"
+                  placeholder={tenant}
+                  value={advancedSearch.tenantFilter}
+                  onValueChange={(value) => setAdvancedSearch(prev => ({
+                    ...prev,
+                    tenantFilter: value
+                  }))}
+                  className="w-full"
+                  startContent={<LocalIcon icon="lucide:users" className="text-default-400 text-xs" />}
+                />
                 
                 {/* MIME类型筛选 */}
-                <div>
-                  <label className="text-xs text-default-600 mb-1 block">
-                    MIME {t('common.type')}
-                  </label>
-                  <Input
-                    size="sm"
-                    placeholder="text/plain, application/json"
-                    value={advancedSearch.mimeTypeFilter}
-                    onValueChange={(value) => setAdvancedSearch(prev => ({
-                      ...prev,
-                      mimeTypeFilter: value
-                    }))}
-                    className="w-full"
-                  />
-                </div>
+                <Input
+                  size="sm"
+                  variant="bordered"
+                  label={`MIME ${t('common.type')}`}
+                  labelPlacement="outside"
+                  placeholder="text/plain, application/json"
+                  value={advancedSearch.mimeTypeFilter}
+                  onValueChange={(value) => setAdvancedSearch(prev => ({
+                    ...prev,
+                    mimeTypeFilter: value
+                  }))}
+                  className="w-full"
+                />
                 
                 {/* 搜索选项 */}
                 <div className="space-y-2">
                   <label className="text-xs text-default-600 block">
                     {t('capabilities.search_options')}
                   </label>
-                  <div className="space-y-1">
-                    <label className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={advancedSearch.searchInDescription}
-                        onChange={(e) => setAdvancedSearch(prev => ({
-                          ...prev,
-                          searchInDescription: e.target.checked
-                        }))}
-                        className="w-3 h-3"
-                      />
-                      {t('capabilities.search_in_description')}
-                    </label>
-                    <label className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={advancedSearch.caseSensitive}
-                        onChange={(e) => setAdvancedSearch(prev => ({
-                          ...prev,
-                          caseSensitive: e.target.checked
-                        }))}
-                        className="w-3 h-3"
-                      />
-                      {t('capabilities.case_sensitive')}
-                    </label>
+                  <div className="flex flex-col gap-1.5">
+                    <Checkbox
+                      size="sm"
+                      isSelected={advancedSearch.searchInDescription}
+                      onValueChange={(checked) => setAdvancedSearch(prev => ({
+                        ...prev,
+                        searchInDescription: checked
+                      }))}
+                    >
+                      <span className="text-xs">{t('capabilities.search_in_description')}</span>
+                    </Checkbox>
+                    <Checkbox
+                      size="sm"
+                      isSelected={advancedSearch.caseSensitive}
+                      onValueChange={(checked) => setAdvancedSearch(prev => ({
+                        ...prev,
+                        caseSensitive: checked
+                      }))}
+                    >
+                      <span className="text-xs">{t('capabilities.case_sensitive')}</span>
+                    </Checkbox>
                   </div>
                 </div>
               </div>
@@ -1356,12 +1316,18 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
           selectedKey={state.selectedType}
           onSelectionChange={(key) => handleTypeSelection(key as React.Key)}
           size="sm"
+          radius="full"
+          variant="solid"
           classNames={{
-            tabList: "bg-default-100 p-1 rounded-lg"
+            tabList: 'bg-default-200/60 dark:bg-zinc-800 p-1 border-0',
+            cursor: 'bg-content1 dark:bg-zinc-700 shadow-sm',
+            tab: 'h-7 px-3 text-[13px]',
+            tabContent: 'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-medium text-default-500',
           }}
         >
           <Tab
             key="all"
+            textValue={t('common.all')}
             title={
               <div className="flex items-center gap-1">
                 <LocalIcon icon="lucide:folder-open" className="text-sm" />
@@ -1371,6 +1337,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
           />
           <Tab
             key="tools"
+            textValue={t('capabilities.tools')}
             title={
               <div className="flex items-center gap-1">
                 <LocalIcon icon="lucide:wrench" className="text-sm" />
@@ -1380,6 +1347,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
           />
           <Tab
             key="prompts"
+            textValue={t('capabilities.prompts')}
             title={
               <div className="flex items-center gap-1">
                 <LocalIcon icon="lucide:message-square" className="text-sm" />
@@ -1389,6 +1357,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
           />
           <Tab
             key="resources"
+            textValue={t('capabilities.resources')}
             title={
               <div className="flex items-center gap-1">
                 <LocalIcon icon="lucide:file-text" className="text-sm" />
@@ -1398,6 +1367,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
           />
           <Tab
             key="resourceTemplates"
+            textValue={t('capabilities.resource_templates')}
             title={
               <div className="flex items-center gap-1">
                 <LocalIcon icon="lucide:file-code" className="text-sm" />

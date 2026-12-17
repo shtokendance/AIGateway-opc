@@ -291,7 +291,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <LocalIcon icon="lucide:building" className="text-lg text-primary" />
+            <LocalIcon icon="lucide:building" className="text-base text-default-500" />
             <label className="text-sm font-medium">{t('gateway.tenant', 'Tenant')}</label>
           </div>
           <Dropdown isDisabled={loadingTenants || tenants.length === 0 || isImporting} className="w-full">
@@ -336,7 +336,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
 
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <LocalIcon icon="lucide:tag" className="text-lg text-primary" />
+            <LocalIcon icon="lucide:tag" className="text-base text-default-500" />
             <label className="text-sm font-medium">{t('gateway.prefix', 'Prefix')}</label>
           </div>
           <Input
@@ -360,23 +360,23 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
       {!preview ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            <LocalIcon icon="lucide:upload-cloud" className="text-xl text-primary" />
-            <h3 className="text-lg font-semibold">
+            <LocalIcon icon="lucide:upload-cloud" className="text-lg text-default-600" />
+            <h3 className="text-base font-semibold">
               {t('gateway.upload_openapi_file', 'Upload OpenAPI File')}
             </h3>
           </div>
 
           <div
             {...getRootProps()}
-            className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
+            className={`relative flex flex-col items-center justify-center p-8 border border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
               isDragActive
-                ? 'bg-primary/10 border-primary scale-[1.02] shadow-lg'
-                : 'bg-content1 border-divider hover:border-primary/50 hover:bg-content2/50'
+                ? 'bg-primary/5 border-primary'
+                : 'bg-default-50/50 border-divider hover:border-default-400 hover:bg-default-100/50'
             }`}
           >
             <div
-              className={`p-4 rounded-full mb-4 transition-colors ${
-                isDragActive ? 'bg-primary/20' : 'bg-primary/10'
+              className={`p-3.5 rounded-full mb-4 transition-colors border border-divider ${
+                isDragActive ? 'bg-primary/10 text-primary' : 'bg-default-100 text-default-500'
               }`}
             >
               {isParsing ? (
@@ -414,9 +414,8 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
                 </p>
                 <Button
                   color="primary"
-                  variant="flat"
-                  size="lg"
-                  className="font-medium"
+                  radius="full"
+                  className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
                   onPress={() => open()}
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -427,16 +426,13 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
             )}
 
             <div className="mt-6 flex flex-wrap gap-2 justify-center">
-              <div className="flex items-center gap-1 px-3 py-1 bg-success/10 text-success rounded-full text-xs">
-                <LocalIcon icon="lucide:file-text" className="text-sm" />
+              <div className="flex items-center gap-1 px-2.5 py-0.5 bg-default-100 text-default-600 rounded-full text-xs font-mono">
                 JSON
               </div>
-              <div className="flex items-center gap-1 px-3 py-1 bg-warning/10 text-warning rounded-full text-xs">
-                <LocalIcon icon="lucide:file-code" className="text-sm" />
+              <div className="flex items-center gap-1 px-2.5 py-0.5 bg-default-100 text-default-600 rounded-full text-xs font-mono">
                 YAML
               </div>
-              <div className="flex items-center gap-1 px-3 py-1 bg-secondary/10 text-secondary rounded-full text-xs">
-                <LocalIcon icon="lucide:file-code" className="text-sm" />
+              <div className="flex items-center gap-1 px-2.5 py-0.5 bg-default-100 text-default-600 rounded-full text-xs font-mono">
                 YML
               </div>
             </div>
@@ -526,7 +522,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
           {/* Upstream base URL summary */}
           {preview.baseUrl && (
             <div className="flex items-center gap-2 text-xs text-default-500 bg-content2/60 px-3 py-2 rounded-lg">
-              <LocalIcon icon="lucide:globe" className="text-sm shrink-0 text-primary" />
+              <LocalIcon icon="lucide:globe" className="text-sm shrink-0 text-default-500" />
               <span className="font-medium shrink-0">
                 {t('gateway.base_url', 'Upstream URL')}:
               </span>
@@ -539,12 +535,14 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
       {/* Footer Actions */}
       <div className="flex justify-end gap-2 pt-2 border-t border-divider">
         {onCancel && (
-          <Button color="danger" variant="light" isDisabled={isImporting} onPress={onCancel}>
+          <Button variant="flat" radius="full" className="h-9 px-4 rounded-full bg-default-200/60 text-default-700 font-medium border-0" isDisabled={isImporting} onPress={onCancel}>
             {t('common.cancel')}
           </Button>
         )}
         <Button
           color="primary"
+          radius="full"
+          className="h-9 px-4 rounded-full font-medium shadow-sm shadow-primary/20"
           isDisabled={!canSubmit}
           isLoading={isImporting}
           startContent={!isImporting ? <LocalIcon icon="lucide:check" /> : undefined}

@@ -1,9 +1,43 @@
-import { useEffect, useState, useCallback } from 'react';
+import {
+  Avatar,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  Chip,
+  Input,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  Select,
+  SelectItem,
+  Spinner,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from '@heroui/react';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import LocalIcon from '@/components/LocalIcon';
-import { getUsers, createUser, updateUser, deleteUser, toggleUserStatus, getTenants, getUserWithTenants } from '@/services/api';
-import { User, Tenant, CreateUserForm, UpdateUserForm } from '@/types/user';
+import {
+  createUser,
+  deleteUser,
+  getTenants,
+  getUsers,
+  getUserWithTenants,
+  toggleUserStatus,
+  updateUser,
+} from '@/services/api';
+import { CreateUserForm, Tenant, UpdateUserForm, User } from '@/types/user';
+import { FAST_MODAL_PROPS } from '@/utils/modal';
+import { PRO_BUTTON, PRO_CARD, PRO_MODAL_CLASSNAMES, PRO_TABLE_CLASSNAMES } from '@/utils/ui';
 
 export function UserManagement() {
   const { t } = useTranslation();
@@ -32,7 +66,7 @@ export function UserManagement() {
       const data = await getTenants();
       setTenants(data);
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   }, []);
 
@@ -41,7 +75,7 @@ export function UserManagement() {
       const data = await getUsers();
       setUsers(data);
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     } finally {
       setLoading(false);
     }
@@ -60,7 +94,7 @@ export function UserManagement() {
       fetchUsers();
       setCreateForm({ username: '', password: '', role: 'normal', tenantIds: [] });
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   };
 
@@ -74,7 +108,7 @@ export function UserManagement() {
       setSelectedUser(null);
       setUpdateForm({ username: '', tenantIds: [] });
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   };
 
@@ -89,7 +123,7 @@ export function UserManagement() {
       setIsDeleteOpen(false);
       fetchUsers();
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   };
 
@@ -105,7 +139,7 @@ export function UserManagement() {
       });
       setIsUpdateOpen(true);
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   };
 
@@ -114,7 +148,7 @@ export function UserManagement() {
       await toggleUserStatus(user.username, !user.isActive);
       fetchUsers();
     } catch {
-      // Error already handled in the API function
+      // Error already handled in API
     }
   };
 
@@ -137,192 +171,288 @@ export function UserManagement() {
   const activeTenants = tenants.filter((tn) => tn.isActive);
 
   return (
-    <div>
-      <div className="page-head">
-        <h1>{t('users.title')}</h1>
-        <div className="row">
-          <button type="button" className="small" onClick={fetchUsers}>
-            <LocalIcon icon="lucide:refresh-cw" width={15} height={15} />
-            {t('common.refresh', 'Refresh')}
-          </button>
-          <button type="button" className="primary" onClick={() => setIsCreateOpen(true)}>
-            <LocalIcon icon="lucide:plus" width={16} height={16} />
+    <div className="flex flex-col gap-4">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">{t('users.title')}</h1>
+          <p className="text-[13px] text-default-500 mt-0.5">{t('users.subtitle')}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="flat"
+            radius="full"
+            className={PRO_BUTTON.secondary}
+            startContent={<RefreshCw className="w-3.5 h-3.5" />}
+            onPress={fetchUsers}
+          >
+            {t('common.refresh')}
+          </Button>
+          <Button
+            size="sm"
+            color="primary"
+            radius="full"
+            className={PRO_BUTTON.primary}
+            startContent={<Plus className="w-4 h-4" />}
+            onPress={() => setIsCreateOpen(true)}
+          >
             {t('users.add')}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {loading ? (
-        <p className="placeholder">{t('common.loading')}</p>
-      ) : users.length === 0 ? (
-        <div className="empty">{t('common.no_data', 'No users')}</div>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>{t('users.username')}</th>
-                <th>{t('users.role')}</th>
-                <th>{t('users.status')}</th>
-                <th>{t('users.created_at')}</th>
-                <th className="actions">{t('users.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id}>
-                  <td><strong>{user.username}</strong></td>
-                  <td>
-                    <span className="chip">
-                      {user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`status ${user.isActive ? 'good' : 'critical'}`}>
-                      {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
-                    </span>
-                  </td>
-                  <td className="nowrap">{new Date(user.createdAt).toLocaleString()}</td>
-                  <td className="actions">
-                    <div className="row" style={{ display: 'inline-flex', gap: '6px' }}>
-                      <button
-                        type="button"
-                        className="small"
-                        onClick={() => handleToggleStatus(user)}
-                      >
-                        {user.isActive ? t('users.status_disabled') : t('users.status_enabled')}
-                      </button>
-                      <button
-                        type="button"
-                        className="small"
-                        onClick={() => handleEdit(user)}
-                      >
-                        {t('users.edit')}
-                      </button>
-                      <button
-                        type="button"
-                        className="small danger"
-                        onClick={() => openDeleteConfirm(user.username)}
-                      >
-                        {t('users.delete')}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Create User Dialog */}
-      {isCreateOpen && (
-        <div className="h5i-backdrop" onClick={() => setIsCreateOpen(false)}>
-          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <form onSubmit={handleCreate}>
-              <h2>{t('users.add')}</h2>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('users.username')}</span>
-                  <input
-                    type="text"
-                    required
-                    value={createForm.username}
-                    onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('users.password')}</span>
-                  <input
-                    type="password"
-                    required
-                    value={createForm.password}
-                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
-                  />
-                </label>
-                <label className="field wide">
-                  <span>{t('users.role')}</span>
-                  <select
-                    value={createForm.role}
-                    onChange={(e) => {
-                      const newRole = e.target.value as 'admin' | 'normal';
-                      setCreateForm({
-                        ...createForm,
-                        role: newRole,
-                        tenantIds: newRole === 'admin' ? [] : createForm.tenantIds,
-                      });
-                    }}
+      {/* Users Card & Table */}
+      <Card shadow="none" className={PRO_CARD}>
+        <CardHeader className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">{t('users.title')}</h2>
+            <span className="px-1.5 py-0.5 rounded-md bg-default-100 text-default-600 text-[11px] font-medium tabular-nums">
+              {users.length}
+            </span>
+          </div>
+        </CardHeader>
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <Spinner label={t('common.loading')} color="primary" />
+          </div>
+        ) : users.length === 0 ? (
+          <div className="p-16 text-center text-sm text-default-500">
+            {t('common.no_data')}
+          </div>
+        ) : (
+        <Table
+          removeWrapper
+          aria-label={t('users.title')}
+          shadow="none"
+          classNames={{
+            ...PRO_TABLE_CLASSNAMES,
+            table: 'table-fixed w-full',
+            td: `${PRO_TABLE_CLASSNAMES.td} overflow-hidden`,
+          }}
+        >
+          <TableHeader>
+            <TableColumn width={180}>{t('users.username')}</TableColumn>
+            <TableColumn width={90}>{t('users.role')}</TableColumn>
+            <TableColumn width={100}>{t('users.status')}</TableColumn>
+            <TableColumn>{t('users.created_at')}</TableColumn>
+            <TableColumn width={170} align="end">{t('users.actions')}</TableColumn>
+          </TableHeader>
+          <TableBody>
+            {users.map((user) => (
+              <TableRow key={user.id}>
+                <TableCell>
+                  <div className="flex items-center gap-2.5">
+                    <Avatar
+                      size="sm"
+                      name={user.username.charAt(0).toUpperCase()}
+                      classNames={{
+                        base: 'bg-default-200/80 dark:bg-zinc-800 text-foreground font-semibold shrink-0',
+                      }}
+                    />
+                    <span className="text-[13px] font-semibold text-foreground truncate">{user.username}</span>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Chip size="sm" variant="flat" className="font-medium">
+                    {user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
+                  </Chip>
+                </TableCell>
+                <TableCell>
+                  <Chip
+                    size="sm"
+                    variant="dot"
+                    color={user.isActive ? 'success' : 'danger'}
                   >
-                    <option value="admin">{t('users.role_admin')}</option>
-                    <option value="normal">{t('users.role_normal')}</option>
-                  </select>
-                </label>
+                    {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
+                  </Chip>
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-sm text-default-500">
+                  {new Date(user.createdAt).toLocaleString()}
+                </TableCell>
+                <TableCell>
+                  <div className="inline-flex items-center justify-end gap-1">
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      radius="lg"
+                      className="h-7 px-2 text-xs"
+                      onPress={() => handleToggleStatus(user)}
+                    >
+                      {user.isActive ? t('users.status_disabled') : t('users.status_enabled')}
+                    </Button>
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      radius="lg"
+                      variant="light"
+                      className="h-7 w-7 min-w-7 text-default-400 hover:text-foreground hover:bg-default-100"
+                      aria-label={t('users.edit')}
+                      onPress={() => handleEdit(user)}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      radius="lg"
+                      variant="light"
+                      className="h-7 w-7 min-w-7 text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                      aria-label={t('users.delete')}
+                      onPress={() => openDeleteConfirm(user.username)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        )}
+      </Card>
+
+      {/* Create User Modal */}
+      <Modal
+        isOpen={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        scrollBehavior="inside"
+        size="lg"
+        {...FAST_MODAL_PROPS}
+      >
+        <ModalContent>
+          {(onClose) => (
+            <form onSubmit={handleCreate}>
+              <ModalHeader className={PRO_MODAL_CLASSNAMES.header}>{t('users.add')}</ModalHeader>
+              <ModalBody className={`${PRO_MODAL_CLASSNAMES.body} flex flex-col gap-4`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    variant="bordered"
+                    labelPlacement="outside"
+                    isRequired
+                    label={t('users.username')}
+                    placeholder={t('users.username_placeholder', '请输入用户名')}
+                    value={createForm.username}
+                    onValueChange={(val) => setCreateForm({ ...createForm, username: val })}
+                  />
+                  <Input
+                    type="password"
+                    variant="bordered"
+                    labelPlacement="outside"
+                    isRequired
+                    label={t('users.password')}
+                    placeholder={t('users.password_create_placeholder', '请输入初始密码')}
+                    value={createForm.password}
+                    onValueChange={(val) => setCreateForm({ ...createForm, password: val })}
+                  />
+                </div>
+
+                <Select
+                  variant="bordered"
+                  labelPlacement="outside"
+                  disallowEmptySelection
+                  label={t('users.role')}
+                  selectedKeys={[createForm.role]}
+                  onSelectionChange={(keys) => {
+                    const newRole = Array.from(keys)[0] as 'admin' | 'normal' | undefined;
+                    if (!newRole) return;
+                    setCreateForm({
+                      ...createForm,
+                      role: newRole,
+                      tenantIds: newRole === 'admin' ? [] : createForm.tenantIds,
+                    });
+                  }}
+                >
+                  <SelectItem key="admin">{t('users.role_admin')}</SelectItem>
+                  <SelectItem key="normal">{t('users.role_normal')}</SelectItem>
+                </Select>
 
                 {createForm.role === 'normal' && (
-                  <div className="field wide">
-                    <span>{t('users.select_tenants')}</span>
-                    <div className="model-picks">
+                  <div className="space-y-1.5">
+                    <div className="text-sm font-medium text-foreground">
+                      {t('users.select_tenants')}
+                    </div>
+                    <div className="max-h-44 overflow-y-auto rounded-medium border border-divider bg-content2/30 p-3 flex flex-wrap gap-3">
                       {activeTenants.map((tn) => (
-                        <label key={tn.id} className="check">
-                          <input
-                            type="checkbox"
-                            checked={(createForm.tenantIds || []).includes(tn.id)}
-                            onChange={(e) => toggleCreateTenant(tn.id, e.target.checked)}
-                          />
-                          <span>{tn.name} ({tn.prefix})</span>
-                        </label>
+                        <Checkbox
+                          key={tn.id}
+                          size="sm"
+                          isSelected={(createForm.tenantIds || []).includes(tn.id)}
+                          onValueChange={(checked) => toggleCreateTenant(tn.id, checked)}
+                        >
+                          <span className="text-sm">
+                            {tn.name} ({tn.prefix})
+                          </span>
+                        </Checkbox>
                       ))}
                     </div>
                   </div>
                 )}
-              </div>
-              <div className="dialog-actions">
-                <button type="button" onClick={() => setIsCreateOpen(false)}>
+              </ModalBody>
+              <ModalFooter className={PRO_MODAL_CLASSNAMES.footer}>
+                <Button variant="flat" radius="full" className={PRO_BUTTON.secondary} onPress={onClose}>
                   {t('common.cancel')}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
-                  className="primary"
-                  disabled={
+                  color="primary"
+                  radius="full"
+                  className={PRO_BUTTON.primary}
+                  isDisabled={
                     !createForm.username ||
                     !createForm.password ||
-                    (createForm.role === 'normal' && (!createForm.tenantIds || createForm.tenantIds.length === 0))
+                    (createForm.role === 'normal' &&
+                      (!createForm.tenantIds || createForm.tenantIds.length === 0))
                   }
                 >
                   {t('common.create')}
-                </button>
-              </div>
+                </Button>
+              </ModalFooter>
             </form>
-          </div>
-        </div>
-      )}
+          )}
+        </ModalContent>
+      </Modal>
 
-      {/* Update User Dialog */}
-      {isUpdateOpen && (
-        <div className="h5i-backdrop" onClick={() => setIsUpdateOpen(false)}>
-          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      {/* Update User Modal */}
+      <Modal
+        isOpen={isUpdateOpen}
+        onOpenChange={setIsUpdateOpen}
+        scrollBehavior="inside"
+        size="lg"
+        {...FAST_MODAL_PROPS}
+      >
+        <ModalContent>
+          {(onClose) => (
             <form onSubmit={handleUpdate}>
-              <h2>{t('users.edit')}</h2>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('users.username')}</span>
-                  <input type="text" value={updateForm.username} readOnly />
-                </label>
-                <label className="field">
-                  <span>{t('users.password')}</span>
-                  <input
+              <ModalHeader className={PRO_MODAL_CLASSNAMES.header}>{t('users.edit')}</ModalHeader>
+              <ModalBody className={`${PRO_MODAL_CLASSNAMES.body} flex flex-col gap-4`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                  <Input
+                    variant="bordered"
+                    labelPlacement="outside"
+                    isReadOnly
+                    label={t('users.username')}
+                    placeholder=" "
+                    value={updateForm.username}
+                  />
+                  <Input
                     type="password"
+                    variant="bordered"
+                    labelPlacement="outside"
+                    label={t('users.password')}
                     placeholder={t('users.password_placeholder')}
                     value={updateForm.password || ''}
-                    onChange={(e) => setUpdateForm({ ...updateForm, password: e.target.value })}
+                    onValueChange={(val) => setUpdateForm({ ...updateForm, password: val })}
                   />
-                </label>
-                <label className="field">
-                  <span>{t('users.role')}</span>
-                  <select
-                    value={updateForm.role || 'normal'}
-                    onChange={(e) => {
-                      const newRole = e.target.value as 'admin' | 'normal';
+                  <Select
+                    variant="bordered"
+                    labelPlacement="outside"
+                    disallowEmptySelection
+                    label={t('users.role')}
+                    selectedKeys={[updateForm.role || 'normal']}
+                    onSelectionChange={(keys) => {
+                      const newRole = Array.from(keys)[0] as 'admin' | 'normal' | undefined;
+                      if (!newRole) return;
                       setUpdateForm({
                         ...updateForm,
                         role: newRole,
@@ -330,73 +460,84 @@ export function UserManagement() {
                       });
                     }}
                   >
-                    <option value="admin">{t('users.role_admin')}</option>
-                    <option value="normal">{t('users.role_normal')}</option>
-                  </select>
-                </label>
-                <div className="field" style={{ justifyContent: 'center' }}>
-                  <span>{t('users.status')}</span>
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(updateForm.isActive)}
-                      onChange={(e) => setUpdateForm({ ...updateForm, isActive: e.target.checked })}
-                    />
-                    <span>{updateForm.isActive ? t('users.status_enabled') : t('users.status_disabled')}</span>
-                  </label>
+                    <SelectItem key="admin">{t('users.role_admin')}</SelectItem>
+                    <SelectItem key="normal">{t('users.role_normal')}</SelectItem>
+                  </Select>
+
+                  <div className="pb-1.5">
+                    <Switch
+                      size="sm"
+                      isSelected={Boolean(updateForm.isActive)}
+                      onValueChange={(checked) =>
+                        setUpdateForm({ ...updateForm, isActive: checked })
+                      }
+                    >
+                      <span className="text-sm font-medium">
+                        {updateForm.isActive
+                          ? t('users.status_enabled')
+                          : t('users.status_disabled')}
+                      </span>
+                    </Switch>
+                  </div>
                 </div>
 
                 {updateForm.role === 'normal' && (
-                  <div className="field wide">
-                    <span>{t('users.select_tenants')}</span>
-                    <div className="model-picks">
+                  <div className="space-y-1.5">
+                    <div className="text-sm font-medium text-foreground">
+                      {t('users.select_tenants')}
+                    </div>
+                    <div className="max-h-44 overflow-y-auto rounded-medium border border-divider bg-content2/30 p-3 flex flex-wrap gap-3">
                       {activeTenants.map((tn) => (
-                        <label key={tn.id} className="check">
-                          <input
-                            type="checkbox"
-                            checked={(updateForm.tenantIds || []).includes(tn.id)}
-                            onChange={(e) => toggleUpdateTenant(tn.id, e.target.checked)}
-                          />
-                          <span>{tn.name} ({tn.prefix})</span>
-                        </label>
+                        <Checkbox
+                          key={tn.id}
+                          size="sm"
+                          isSelected={(updateForm.tenantIds || []).includes(tn.id)}
+                          onValueChange={(checked) => toggleUpdateTenant(tn.id, checked)}
+                        >
+                          <span className="text-sm">
+                            {tn.name} ({tn.prefix})
+                          </span>
+                        </Checkbox>
                       ))}
                     </div>
                   </div>
                 )}
-              </div>
-              <div className="dialog-actions">
-                <button type="button" onClick={() => setIsUpdateOpen(false)}>
+              </ModalBody>
+              <ModalFooter className={PRO_MODAL_CLASSNAMES.footer}>
+                <Button variant="flat" radius="full" className={PRO_BUTTON.secondary} onPress={onClose}>
                   {t('common.cancel')}
-                </button>
-                <button type="submit" className="primary">
+                </Button>
+                <Button type="submit" color="primary" radius="full" className={PRO_BUTTON.primary}>
                   {t('common.save')}
-                </button>
-              </div>
+                </Button>
+              </ModalFooter>
             </form>
-          </div>
-        </div>
-      )}
+          )}
+        </ModalContent>
+      </Modal>
 
-      {/* Delete Confirmation Dialog */}
-      {isDeleteOpen && (
-        <div className="h5i-backdrop" onClick={() => setIsDeleteOpen(false)}>
-          <div className="h5i-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <div className="dialog-body">
-              <h2>{t('users.delete_title')}</h2>
-              <p>{t('users.confirm_delete')}</p>
-              <p><strong style={{ color: 'var(--critical-ink)' }}>{userToDelete}</strong></p>
-              <div className="dialog-actions">
-                <button type="button" onClick={() => setIsDeleteOpen(false)}>
+      {/* Delete User Modal */}
+      <Modal isOpen={isDeleteOpen} onOpenChange={setIsDeleteOpen} size="sm" {...FAST_MODAL_PROPS}>
+        <ModalContent>
+          {(onClose) => (
+            <>
+              <ModalHeader className={PRO_MODAL_CLASSNAMES.header}>{t('users.delete_title')}</ModalHeader>
+              <ModalBody className={`${PRO_MODAL_CLASSNAMES.body} space-y-2`}>
+                <p className="text-sm text-default-700">{t('users.confirm_delete')}</p>
+                <p className="text-sm font-semibold text-danger">{userToDelete}</p>
+              </ModalBody>
+              <ModalFooter className={PRO_MODAL_CLASSNAMES.footer}>
+                <Button variant="flat" radius="full" className={PRO_BUTTON.secondary} onPress={onClose}>
                   {t('common.cancel')}
-                </button>
-                <button type="button" className="danger solid" onClick={handleDelete}>
+                </Button>
+                <Button color="danger" radius="full" className={PRO_BUTTON.primary} onPress={handleDelete}>
                   {t('users.delete')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
     </div>
   );
 }

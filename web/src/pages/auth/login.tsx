@@ -1,4 +1,23 @@
+import {
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  Divider,
+  Input,
+} from '@heroui/react';
 import axios from 'axios';
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  Languages,
+  Lock,
+  Moon,
+  Sun,
+  User,
+} from 'lucide-react';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +40,7 @@ export function LoginPage() {
   const { i18n, t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [oauthProviders, setOAuthProviders] = useState<OAuthProviders>({});
@@ -155,84 +175,150 @@ export function LoginPage() {
 
   const appTitle = window.RUNTIME_CONFIG?.title || 'OPC-AI-GATEWAY';
   const appLogo = isDark
-    ? (window.RUNTIME_CONFIG?.logoDark || window.RUNTIME_CONFIG?.logo || '/logo-dark.png')
-    : (window.RUNTIME_CONFIG?.logo || '/logo.png');
+    ? window.RUNTIME_CONFIG?.logoDark || window.RUNTIME_CONFIG?.logo || '/logo-dark.png'
+    : window.RUNTIME_CONFIG?.logo || '/logo.png';
 
   return (
-    <div className="login">
-      <form className="card" onSubmit={handleLogin} aria-labelledby="login-title">
-        <div className="brand">
-          <img src={appLogo} alt={appTitle} />
-          <div>
-            <span id="login-title">{appTitle}</span>
-            <small>tokendance</small>
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-background text-foreground overflow-hidden">
+      {/* Subtle Cobalt Ambient Halo */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-primary/[0.06] dark:bg-primary/[0.10] blur-3xl" />
+      </div>
+
+      <Card
+        shadow="none"
+        radius="lg"
+        className="relative z-10 w-full max-w-[420px] dashboard-card rounded-xl p-2"
+      >
+        <CardHeader className="flex flex-col items-start gap-2 px-5 pt-5 pb-2">
+          <div className="flex items-center gap-3">
+            <img src={appLogo} alt={appTitle} className="w-10 h-10 object-contain" />
+            <div className="leading-tight">
+              <h1 id="login-title" className="text-lg font-bold tracking-tight text-foreground">
+                {appTitle}
+              </h1>
+              <div className="text-xs font-medium tracking-wide text-default-400 mt-0.5">
+                tokendance
+              </div>
+            </div>
           </div>
-        </div>
+          <p className="text-sm text-default-500 mt-1">{t('auth.login_to_continue')}</p>
+        </CardHeader>
 
-        <p>{t('auth.login_to_continue')}</p>
-
-        {errorMsg && (
-          <div className="alert" role="alert">
-            <div>{errorMsg}</div>
-          </div>
-        )}
-
-        <label className="field">
-          <span>{t('auth.username')}</span>
-          <input
-            type="text"
-            autoComplete="username"
-            placeholder={t('auth.username_placeholder')}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </label>
-
-        <label className="field">
-          <span>{t('auth.password')}</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            placeholder={t('auth.password_placeholder')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-
-        <button type="submit" className="primary" disabled={loading}>
-          {loading ? t('common.loading') : t('auth.login')}
-        </button>
-
-        {(oauthProviders.google?.enabled || oauthProviders.github?.enabled) && (
-          <div className="stack">
-            {oauthProviders.google?.enabled && (
-              <button type="button" onClick={() => handleOAuthLogin('google')}>
-                <LocalIcon icon="simple-icons:google" width={16} height={16} />
-                {t('auth.continue_with_google')}
-              </button>
+        <CardBody className="px-5 py-3">
+          <form onSubmit={handleLogin} className="flex flex-col gap-4" aria-labelledby="login-title">
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-medium border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger"
+              >
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
             )}
-            {oauthProviders.github?.enabled && (
-              <button type="button" onClick={() => handleOAuthLogin('github')}>
-                <LocalIcon icon="simple-icons:github" width={16} height={16} />
-                {t('auth.continue_with_github')}
-              </button>
-            )}
-          </div>
-        )}
 
-        <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between' }}>
-          <button type="button" className="small" onClick={toggleTheme}>
-            <LocalIcon icon={isDark ? 'lucide:sun' : 'lucide:moon'} width={15} height={15} />
+            <Input
+              variant="bordered"
+              labelPlacement="outside"
+              isRequired
+              autoComplete="username"
+              label={t('auth.username')}
+              placeholder={t('auth.username_placeholder')}
+              value={username}
+              onValueChange={setUsername}
+              startContent={<User className="w-4 h-4 text-default-400" />}
+            />
+
+            <Input
+              variant="bordered"
+              labelPlacement="outside"
+              isRequired
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              label={t('auth.password')}
+              placeholder={t('auth.password_placeholder')}
+              value={password}
+              onValueChange={setPassword}
+              startContent={<Lock className="w-4 h-4 text-default-400" />}
+              endContent={
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label="Toggle password visibility"
+                  className="text-default-400 hover:text-foreground focus:outline-none"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              }
+            />
+
+            <Button
+              type="submit"
+              color="primary"
+              radius="full"
+              fullWidth
+              isLoading={loading}
+              className="mt-1 h-10 font-medium shadow-sm shadow-primary/20"
+            >
+              {t('auth.login')}
+            </Button>
+
+            {(oauthProviders.google?.enabled || oauthProviders.github?.enabled) && (
+              <>
+                <Divider className="my-1" />
+                <div className="flex flex-col gap-2">
+                  {oauthProviders.google?.enabled && (
+                    <Button
+                      variant="bordered"
+                      fullWidth
+                      startContent={<LocalIcon icon="simple-icons:google" width={16} height={16} />}
+                      onPress={() => handleOAuthLogin('google')}
+                    >
+                      {t('auth.continue_with_google')}
+                    </Button>
+                  )}
+                  {oauthProviders.github?.enabled && (
+                    <Button
+                      variant="bordered"
+                      fullWidth
+                      startContent={<LocalIcon icon="simple-icons:github" width={16} height={16} />}
+                      onPress={() => handleOAuthLogin('github')}
+                    >
+                      {t('auth.continue_with_github')}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </form>
+        </CardBody>
+
+        <CardFooter className="px-5 pb-4 pt-1 flex items-center justify-between gap-2">
+          <Button
+            size="sm"
+            variant="flat"
+            radius="full"
+            className="bg-default-100 text-default-600"
+            startContent={isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            onPress={toggleTheme}
+          >
             {isDark ? t('common.light') : t('common.dark')}
-          </button>
-          <button type="button" className="small" onClick={toggleLanguage}>
-            <LocalIcon icon="lucide:languages" width={15} height={15} />
+          </Button>
+          <Button
+            size="sm"
+            variant="flat"
+            radius="full"
+            className="bg-default-100 text-default-600"
+            startContent={<Languages className="w-3.5 h-3.5" />}
+            onPress={toggleLanguage}
+          >
             {i18n.language?.startsWith('zh') ? 'English' : '中文'}
-          </button>
-        </div>
-      </form>
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

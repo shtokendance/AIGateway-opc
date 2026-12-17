@@ -1,4 +1,34 @@
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Checkbox,
+  Chip,
+  Divider,
+  Input,
+  Select,
+  SelectItem,
+  Switch,
+  Tab,
+  Tabs,
+  Textarea,
+} from '@heroui/react';
 import axios from 'axios';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronRight,
+  Globe,
+  Pencil,
+  Plus,
+  Radio,
+  RefreshCw,
+  Search,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +40,6 @@ import {
   stripBenlaiClaimHeaders,
 } from '../constants/benlaiClaims';
 
-import LocalIcon from '@/components/LocalIcon';
 import { probeMCPServer } from '@/services/api';
 import type { Gateway, MCPServerConfig, ProxyConfig, ToolOverrideConfig } from '@/types/gateway';
 import type { MCPServerProbeResult, Tool } from '@/types/mcp';
@@ -47,7 +76,9 @@ function formatJsonObject(obj: Record<string, unknown> | undefined): string {
 function formatCommandLine(command?: string, args?: string[]): string {
   const parts = [command || '', ...(args || [])].filter((p) => p !== '');
   return parts
-    .map((part) => (/[\s"'\\]/.test(part) ? `"${part.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : part))
+    .map((part) =>
+      /[\s"'\\]/.test(part) ? `"${part.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : part,
+    )
     .join(' ');
 }
 
@@ -175,14 +206,28 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
     });
   };
 
-  const patchServer = (index: number, updater: (prev: MCPServerConfig) => MCPServerConfig, extra?: Partial<Gateway>) => {
+  const patchServer = (
+    index: number,
+    updater: (prev: MCPServerConfig) => MCPServerConfig,
+    extra?: Partial<Gateway>,
+  ) => {
     const updatedServers = mcpServers.map((s, i) => (i === index ? updater(s) : s));
     commitServers(updatedServers, extra);
   };
 
   const updateBasicField = (
     index: number,
-    field: 'name' | 'type' | 'policy' | 'command' | 'url' | 'preinstalled' | 'description' | 'version' | 'instructions' | 'instructionsMode',
+    field:
+      | 'name'
+      | 'type'
+      | 'policy'
+      | 'command'
+      | 'url'
+      | 'preinstalled'
+      | 'description'
+      | 'version'
+      | 'instructions'
+      | 'instructionsMode',
     value: string | boolean,
   ) => {
     const prevServer = mcpServers[index];
@@ -203,11 +248,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
       (server) => {
         if (field === 'command') {
           const { command, args } = parseCommandLine(String(value));
-          return {
-            ...server,
-            command,
-            args,
-          };
+          return { ...server, command, args };
         }
         if (field === 'preinstalled') {
           return { ...server, preinstalled: Boolean(value) };
@@ -285,11 +326,8 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
     patchServer(index, (server) => {
       const entries = Object.entries(server[mapField] || {});
       if (entryIndex < 0 || entryIndex >= entries.length) return server;
-      if (part === 'key') {
-        entries[entryIndex] = [value, entries[entryIndex][1]];
-      } else {
-        entries[entryIndex] = [entries[entryIndex][0], value];
-      }
+      entries[entryIndex] =
+        part === 'key' ? [value, entries[entryIndex][1]] : [entries[entryIndex][0], value];
       const nextMap: Record<string, string> = {};
       for (const [k, v] of entries) {
         nextMap[k] = v;
@@ -298,7 +336,12 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
     });
   };
 
-  const addKeyValueEntry = (index: number, mapField: 'env' | 'headers' | 'config', defaults: string[], fallbackPrefix: string) => {
+  const addKeyValueEntry = (
+    index: number,
+    mapField: 'env' | 'headers' | 'config',
+    defaults: string[],
+    fallbackPrefix: string,
+  ) => {
     patchServer(index, (server) => {
       const current = { ...(server[mapField] || {}) };
       const existing = Object.keys(current);
@@ -313,7 +356,11 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
     });
   };
 
-  const removeKeyValueEntry = (index: number, mapField: 'env' | 'headers' | 'config', entryIndex: number) => {
+  const removeKeyValueEntry = (
+    index: number,
+    mapField: 'env' | 'headers' | 'config',
+    entryIndex: number,
+  ) => {
     patchServer(index, (server) => {
       const entries = Object.entries(server[mapField] || {});
       entries.splice(entryIndex, 1);
@@ -530,37 +577,31 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
   };
 
   return (
-    <div className="stack">
+    <div className="space-y-4">
       {mcpServers.length >= 2 && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-          <button
-            type="button"
-            className="small"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => setAllExpanded(true)}
-          >
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="flat" radius="full" className="h-8 px-3 bg-default-100 text-default-600" onPress={() => setAllExpanded(true)}>
             {t('gateway.expand_all', '全部展开')}
-          </button>
-          <button
-            type="button"
-            className="small"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => setAllExpanded(false)}
-          >
+          </Button>
+          <Button size="sm" variant="flat" radius="full" className="h-8 px-3 bg-default-100 text-default-600" onPress={() => setAllExpanded(false)}>
             {t('gateway.collapse_all', '全部收起')}
-          </button>
+          </Button>
         </div>
       )}
 
       {mcpServers.length === 0 ? (
-        <div className="empty">
-          <p style={{ marginBottom: '10px' }}>
+        <div className="flex flex-col items-center justify-center gap-3 p-8 rounded-xl border border-dashed border-divider bg-content2/30 text-center">
+          <p className="text-sm text-default-500">
             {t('gateway.no_mcp_servers', '尚未配置上游代理 MCP 服务')}
           </p>
-          <button type="button" className="small primary" onClick={addServer}>
-            <LocalIcon icon="lucide:plus" width={15} height={15} />
+          <Button
+            size="sm"
+            color="primary"
+            startContent={<Plus className="w-4 h-4" />}
+            onPress={addServer}
+          >
             {t('gateway.add_mcp_server')}
-          </button>
+          </Button>
         </div>
       ) : (
         mcpServers.map((server, index) => {
@@ -614,904 +655,1047 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
             server.url ||
             formatCommandLine(server.command, server.args);
 
+          const TransportIcon = isStdio
+            ? Terminal
+            : server.type === 'sse'
+              ? Radio
+              : Globe;
+
           return (
-            <section
+            <Card
               key={index}
-              className={`card service-card${isExpanded ? ' is-expanded' : ''}`}
+              shadow="sm"
+              radius="lg"
+              className={
+                isExpanded
+                  ? 'border border-default-300 dark:border-zinc-600 shadow-sm overflow-visible'
+                  : 'border border-divider overflow-visible'
+              }
             >
-              <div className="card-head service-card-head">
+              <CardHeader
+                className={
+                  isExpanded
+                    ? 'service-card-expanded-head flex items-center gap-2 flex-wrap px-4 py-3 rounded-t-large'
+                    : 'flex items-center gap-2 flex-wrap px-4 py-3 rounded-xl hover:bg-content2/60 transition-colors'
+                }
+              >
                 <button
                   type="button"
-                  className="ghost service-card-toggle"
                   aria-expanded={isExpanded}
                   onClick={() => toggleServer(index)}
+                  className="flex flex-1 items-center gap-2 min-w-0 text-left flex-wrap rounded-medium px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <LocalIcon
-                    icon="lucide:chevron-right"
-                    width={15}
-                    height={15}
-                    className="service-card-chevron"
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                      isExpanded ? 'rotate-90 text-foreground' : 'text-default-400'
+                    }`}
                   />
-                  <LocalIcon
-                    icon={
-                      isStdio ? 'lucide:terminal' : server.type === 'sse' ? 'lucide:radio' : 'lucide:globe'
+                  <TransportIcon
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      isExpanded ? 'text-foreground' : 'text-default-500'
+                    }`}
+                  />
+                  <h3
+                    className={
+                      isExpanded
+                        ? 'text-[15px] font-bold text-foreground'
+                        : 'text-sm font-semibold text-foreground'
                     }
-                    width={16}
-                    height={16}
-                    className="service-card-icon"
-                  />
-                  <h3 className="service-card-title">{server.name || `MCP Server ${index + 1}`}</h3>
-                  <span className="chip">{server.type || 'stdio'}</span>
-                  {server.version && <span className="chip accent">{server.version}</span>}
-                  <span className="chip accent">
+                  >
+                    {server.name || `MCP Server ${index + 1}`}
+                  </h3>
+                  <Chip size="sm" variant="flat" className="h-5 text-[11px]">
+                    {server.type || 'stdio'}
+                  </Chip>
+                  {server.version && (
+                    <Chip size="sm" variant="flat" className="h-5 text-[11px] font-mono">
+                      {server.version}
+                    </Chip>
+                  )}
+                  <Chip
+                    size="sm"
+                    variant="flat"
+                    className="h-5 text-[11px] font-medium bg-default-100 text-default-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
                     {isWhitelist
                       ? `${t('gateway.whitelist_only', '仅允许白名单')} (${server.allowedTools?.length || 0})`
                       : t('gateway.expose_all_tools', '全部上游工具')}
-                  </span>
+                  </Chip>
                   {!isExpanded && summaryPreview && (
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        maxWidth: '320px',
-                      }}
-                    >
+                    <span className="text-xs text-default-400 truncate max-w-[320px]">
                       {summaryPreview}
                     </span>
                   )}
                 </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="small"
-                    style={{ whiteSpace: 'nowrap' }}
-                    onClick={() => toggleServer(index)}
-                  >
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button size="sm" variant="flat" onPress={() => toggleServer(index)}>
                     {isExpanded ? t('capabilities.collapse', '收起') : t('capabilities.expand', '展开')}
-                  </button>
-                  <button
-                    type="button"
-                    className="small danger"
-                    style={{ whiteSpace: 'nowrap' }}
-                    onClick={() => removeServer(index)}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="light"
+                    className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                    startContent={<Trash2 className="w-3.5 h-3.5" />}
+                    onPress={() => removeServer(index)}
                   >
-                    <LocalIcon icon="lucide:trash-2" width={14} height={14} />
                     {t('gateway.remove_server')}
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </CardHeader>
 
               {isExpanded && (
-              <div className="stack service-card-body" style={{ gap: '16px' }}>
-                {/* 1. 基本信息与使用说明 */}
-                <div className="form-grid">
-                  <label className="field">
-                    <span>{t('gateway.server_name')}</span>
-                    <input
-                      type="text"
-                      maxLength={50}
-                      value={server.name || ''}
-                      onChange={(e) => updateBasicField(index, 'name', e.target.value)}
-                    />
-                    <span className="help">
-                      {t('gateway.server_name_limit', { count: server.name?.length || 0, max: 50 })}
-                    </span>
-                  </label>
+                <CardBody className="p-4 flex flex-col gap-5">
+                  {/* 1. 基本信息与使用说明 */}
+                  <div className="flex flex-col gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+                      <Input
+                        size="sm"
+                        variant="bordered"
+                        labelPlacement="outside"
+                        maxLength={50}
+                        label={t('gateway.server_name')}
+                        placeholder={t('gateway.server_name_placeholder', '例如 demo-knowledge')}
+                        description={t('gateway.server_name_limit', {
+                          count: server.name?.length || 0,
+                          max: 50,
+                        })}
+                        value={server.name || ''}
+                        onValueChange={(val) => updateBasicField(index, 'name', val)}
+                      />
 
-                  <label className="field">
-                    <span>{t('gateway.mcp_type')}</span>
-                    <select
-                      value={server.type || 'stdio'}
-                      onChange={(e) => updateBasicField(index, 'type', e.target.value)}
-                    >
-                      <option value="stdio">stdio</option>
-                      <option value="sse">sse</option>
-                      <option value="streamable-http">streamable-http</option>
-                    </select>
-                  </label>
-
-                  <label className="field">
-                    <span>{t('gateway.service_version', '服务版本')}</span>
-                    <input
-                      type="text"
-                      placeholder="1.0.0"
-                      value={server.version || ''}
-                      onChange={(e) => updateBasicField(index, 'version', e.target.value)}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span>{t('gateway.description')}</span>
-                    <input
-                      type="text"
-                      value={server.description || ''}
-                      onChange={(e) => updateBasicField(index, 'description', e.target.value)}
-                    />
-                  </label>
-
-                  {isStdio && (
-                    <>
-                      <label className="field">
-                        <span>{t('gateway.startup_policy')}</span>
-                        <select
-                          value={server.policy || 'onDemand'}
-                          onChange={(e) => updateBasicField(index, 'policy', e.target.value)}
-                        >
-                          <option value="onDemand">{t('gateway.policy_on_demand')}</option>
-                          <option value="onStart">{t('gateway.policy_on_start')}</option>
-                        </select>
-                      </label>
-                      <div className="field" style={{ justifyContent: 'flex-end', paddingBottom: '6px' }}>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(server.preinstalled)}
-                            onChange={(e) => updateBasicField(index, 'preinstalled', e.target.checked)}
-                          />
-                          <span>{t('gateway.preinstalled')}</span>
-                        </label>
-                      </div>
-                    </>
-                  )}
-
-                  <label className="field wide">
-                    <span>{t('gateway.service_instructions', '使用说明 (Instructions)')}</span>
-                    <textarea
-                      rows={3}
-                      value={server.instructions || ''}
-                      placeholder={t(
-                        'gateway.mcp_instructions_placeholder',
-                        '留空时自动透传上游 MCP Server 的 instructions；填写后可选择覆盖或追加到上游说明末尾',
-                      )}
-                      onChange={(e) => updateBasicField(index, 'instructions', e.target.value)}
-                    />
-                  </label>
-
-                  {(server.instructions || '').trim() !== '' && (
-                    <label className="field">
-                      <span>{t('gateway.instructions_mode', '说明合并模式')}</span>
-                      <select
-                        value={server.instructionsMode || 'replace'}
-                        onChange={(e) => updateBasicField(index, 'instructionsMode', e.target.value)}
-                      >
-                        <option value="replace">{t('gateway.instructions_mode_replace', '覆盖上游说明（默认）')}</option>
-                        <option value="append">{t('gateway.instructions_mode_append', '追加到上游说明末尾')}</option>
-                      </select>
-                    </label>
-                  )}
-
-                  {probe?.result?.upstreamInstructions && (
-                    <div className="field wide">
-                      <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink-2)' }}>
-                        {t('gateway.upstream_instructions_preview', '探测到的上游使用说明参考')}
-                      </span>
-                      <div
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          fontSize: '12px',
-                          whiteSpace: 'pre-wrap',
-                          color: 'var(--ink-2)',
+                      <Select
+                        size="sm"
+                        variant="bordered"
+                        labelPlacement="outside"
+                        disallowEmptySelection
+                        label={t('gateway.mcp_type')}
+                        selectedKeys={[server.type || 'stdio']}
+                        onSelectionChange={(keys) => {
+                          const next = Array.from(keys)[0];
+                          if (next !== undefined) {
+                            updateBasicField(index, 'type', String(next));
+                          }
                         }}
                       >
-                        {probe.result.upstreamInstructions}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                        <SelectItem key="stdio">stdio</SelectItem>
+                        <SelectItem key="sse">sse</SelectItem>
+                        <SelectItem key="streamable-http">streamable-http</SelectItem>
+                      </Select>
 
-                {/* 2. 连接与上游代理 */}
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                    {isStdio
-                      ? t('gateway.stdio_command_and_env', '启动命令与环境变量')
-                      : t('gateway.connection_and_proxy', '连接与上游代理')}
-                  </div>
-
-                  {isStdio ? (
-                    <>
-                      <label className="field">
-                        <span>{t('gateway.command')}</span>
-                        <input
-                          type="text"
-                          value={commandInputs[index] ?? ''}
-                          placeholder="python3 /path/to/mcp_server.py"
-                          onChange={(e) =>
-                            setCommandInputs((prev) => ({ ...prev, [index]: e.target.value }))
-                          }
-                          onBlur={() => updateBasicField(index, 'command', commandInputs[index] || '')}
-                        />
-                      </label>
-
-                      <div className="stack" style={{ gap: '8px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <div>
-                            <div style={{ fontSize: '12.5px', fontWeight: 600 }}>{t('gateway.env_variables')}</div>
-                            <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                              {t('gateway.mcp_env_hint', '支持 {{ .Config.key }} 与 {{ .Request.Claims.* }}')}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="small"
-                            onClick={() =>
-                              addKeyValueEntry(index, 'env', ['API_TOKEN', 'AUTH_TOKEN', 'OPENAI_API_KEY'], 'ENV_VAR_')
-                            }
-                          >
-                            <LocalIcon icon="lucide:plus" width={14} height={14} />
-                            {t('gateway.add_env_variable')}
-                          </button>
-                        </div>
-
-                        {Object.entries(server.env || {}).map(([envKey, envVal], envIdx) => (
-                          <div key={envIdx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <input
-                              type="text"
-                              aria-label={t('gateway.env_key')}
-                              placeholder={t('gateway.env_key')}
-                              value={envKey}
-                              onChange={(e) => updateKeyValueMap(index, 'env', envIdx, 'key', e.target.value)}
-                              style={{ flex: 1 }}
-                            />
-                            <input
-                              type="text"
-                              aria-label={t('gateway.env_value')}
-                              placeholder={t('gateway.env_value')}
-                              value={String(envVal)}
-                              onChange={(e) => updateKeyValueMap(index, 'env', envIdx, 'value', e.target.value)}
-                              style={{ flex: 2 }}
-                            />
-                            <button
-                              type="button"
-                              className="small danger icon"
-                              aria-label={t('common.delete')}
-                              onClick={() => removeKeyValueEntry(index, 'env', envIdx)}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <label className="field">
-                        <span>{t('gateway.url')}</span>
-                        <input
-                          type="text"
-                          value={server.url || ''}
-                          placeholder="https://mcp.example.com/mcp 或 {{ .Config.baseUrl }}/mcp"
-                          onChange={(e) => updateBasicField(index, 'url', e.target.value)}
-                        />
-                        <span className="help">
-                          {t('gateway.mcp_url_hint', '支持使用 {{ .Config.key }} 动态拼接上游地址')}
-                        </span>
-                      </label>
-
-                      <div className="stack" style={{ gap: '8px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <div>
-                            <div style={{ fontSize: '12.5px', fontWeight: 600 }}>{t('gateway.mcp_headers')}</div>
-                            <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                              {t('gateway.mcp_headers_hint')}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="small"
-                            onClick={() =>
-                              addKeyValueEntry(
-                                index,
-                                'headers',
-                                ['Authorization', 'X-User-Id', 'X-Tenant-Id'],
-                                'X-Header-',
-                              )
-                            }
-                          >
-                            <LocalIcon icon="lucide:plus" width={14} height={14} />
-                            {t('gateway.add_header')}
-                          </button>
-                        </div>
-
-                        {Object.entries(server.headers || {}).map(([hdrKey, hdrVal], hdrIdx) => (
-                          <div key={hdrIdx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <input
-                              type="text"
-                              aria-label={t('gateway.header_name_placeholder')}
-                              placeholder={t('gateway.header_name_placeholder')}
-                              value={hdrKey}
-                              onChange={(e) => updateKeyValueMap(index, 'headers', hdrIdx, 'key', e.target.value)}
-                              style={{ flex: 1 }}
-                            />
-                            <input
-                              type="text"
-                              aria-label={t('gateway.header_value_placeholder')}
-                              placeholder={t('gateway.header_value_placeholder')}
-                              value={String(hdrVal)}
-                              onChange={(e) => updateKeyValueMap(index, 'headers', hdrIdx, 'value', e.target.value)}
-                              style={{ flex: 2 }}
-                            />
-                            <button
-                              type="button"
-                              className="small danger icon"
-                              aria-label={t('common.delete')}
-                              onClick={() => removeKeyValueEntry(index, 'headers', hdrIdx)}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div style={{ borderTop: '1px solid var(--grid)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(server.proxy)}
-                            onChange={(e) => toggleProxy(index, e.target.checked)}
-                          />
-                          <span>{t('gateway.enable_upstream_proxy', '启用上游代理 (HTTP / SOCKS5)')}</span>
-                        </label>
-
-                        {server.proxy && (
-                          <div className="form-grid">
-                            <label className="field">
-                              <span>{t('gateway.proxy_type')}</span>
-                              <select
-                                value={server.proxy.type || 'http'}
-                                onChange={(e) => updateProxyField(index, 'type', e.target.value)}
-                              >
-                                <option value="http">http</option>
-                                <option value="https">https</option>
-                                <option value="socks5">socks5</option>
-                                <option value="socks5h">socks5h</option>
-                              </select>
-                            </label>
-                            <label className="field">
-                              <span>{t('gateway.proxy_host', '代理主机')}</span>
-                              <input
-                                type="text"
-                                placeholder="proxy.internal"
-                                value={server.proxy.host || ''}
-                                onChange={(e) => updateProxyField(index, 'host', e.target.value)}
-                              />
-                            </label>
-                            <label className="field">
-                              <span>{t('gateway.proxy_port', '代理端口')}</span>
-                              <input
-                                type="number"
-                                min={1}
-                                max={65535}
-                                value={server.proxy.port || ''}
-                                onChange={(e) => updateProxyField(index, 'port', e.target.value)}
-                              />
-                            </label>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* 3. 公共变量 (Config) */}
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {t('gateway.server_config_vars', '公共配置变量 (Config)')}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                        {t('gateway.mcp_config_vars_hint', '在 URL / Headers / Env 中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}')}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="small"
-                      onClick={() => addKeyValueEntry(index, 'config', ['baseUrl', 'apiKey', 'region'], 'key')}
-                    >
-                      <LocalIcon icon="lucide:plus" width={14} height={14} />
-                      {t('gateway.add_config_var', '添加变量')}
-                    </button>
-                  </div>
-
-                  {Object.entries(server.config || {}).map(([cfgKey, cfgVal], cfgIdx) => (
-                    <div key={cfgIdx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        aria-label={t('gateway.config_key_placeholder', '变量键名')}
-                        placeholder={t('gateway.config_key_placeholder', '变量键名')}
-                        value={cfgKey}
-                        onChange={(e) => updateKeyValueMap(index, 'config', cfgIdx, 'key', e.target.value)}
-                        style={{ flex: 1 }}
+                      <Input
+                        size="sm"
+                        variant="bordered"
+                        labelPlacement="outside"
+                        label={t('gateway.service_version', '服务版本')}
+                        placeholder="1.0.0"
+                        value={server.version || ''}
+                        onValueChange={(val) => updateBasicField(index, 'version', val)}
                       />
-                      <input
-                        type="text"
-                        aria-label={t('gateway.config_value_placeholder', '变量值或模板')}
-                        placeholder={t('gateway.config_value_placeholder', '变量值或模板')}
-                        value={String(cfgVal)}
-                        onChange={(e) => updateKeyValueMap(index, 'config', cfgIdx, 'value', e.target.value)}
-                        style={{ flex: 2 }}
+
+                      <Input
+                        size="sm"
+                        variant="bordered"
+                        labelPlacement="outside"
+                        label={t('gateway.description')}
+                        placeholder={t('gateway.description_placeholder', '服务用途简述')}
+                        value={server.description || ''}
+                        onValueChange={(val) => updateBasicField(index, 'description', val)}
                       />
-                      <button
-                        type="button"
-                        className="small danger icon"
-                        aria-label={t('common.delete')}
-                        onClick={() => removeKeyValueEntry(index, 'config', cfgIdx)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* 4. 工具治理 (Allowed Tools & Tool Overrides) */}
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {t('gateway.mcp_tool_governance', '工具治理 (Allowed Tools & Tool Overrides)')}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                        {isWhitelist
-                          ? t('gateway.whitelist_summary', {
-                              count: server.allowedTools?.length || 0,
-                              defaultValue: `当前为白名单模式：仅暴露已勾选的 ${server.allowedTools?.length || 0} 个工具`,
-                            })
-                          : t('gateway.all_tools_summary', '当前暴露上游全部工具（仍可为指定工具配置描述/Schema/Annotations/Meta 覆盖）')}
-                      </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <div className="segmented" role="group" aria-label={t('gateway.tool_exposure_mode', '工具暴露模式')}>
-                        <button
-                          type="button"
-                          aria-pressed={!isWhitelist}
-                          onClick={() => setExposureMode(index, false)}
-                        >
-                          {t('gateway.expose_all_tools', '全部上游工具')}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={isWhitelist}
-                          onClick={() => setExposureMode(index, true)}
-                        >
-                          {t('gateway.whitelist_only', '仅允许白名单')}
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="small primary"
-                        disabled={Boolean(probe?.loading)}
-                        onClick={() => handleProbe(index)}
-                      >
-                        <LocalIcon icon="material-symbols:sync" width={14} height={14} />
-                        {probe?.loading
-                          ? t('gateway.probing_upstream', '探测中...')
-                          : t('gateway.probe_upstream_tools', '探测上游工具')}
-                      </button>
-                    </div>
-                  </div>
-
-                  {probe?.error && (
-                    <div className="alert" style={{ marginBottom: 0 }}>
-                      <div>{probe.error}</div>
-                    </div>
-                  )}
-
-                  {probe?.result?.warnings && probe.result.warnings.length > 0 && (
-                    <div className="alert info" style={{ marginBottom: 0 }}>
-                      <div>{probe.result.warnings.join(' ')}</div>
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <input
-                      type="search"
-                      aria-label={t('gateway.search_tools_placeholder', '筛选工具名称或描述...')}
-                      placeholder={t('gateway.search_tools_placeholder', '筛选工具名称或描述...')}
-                      value={toolSearch[index] || ''}
-                      onChange={(e) => setToolSearch((prev) => ({ ...prev, [index]: e.target.value }))}
-                      style={{ flex: '1 1 200px' }}
-                    />
-
-                    {isWhitelist && (
-                      <div style={{ display: 'flex', gap: '6px', flex: '1 1 220px', alignItems: 'center' }}>
-                        <input
-                          type="text"
-                          aria-label={t('gateway.manual_tool_name_placeholder', '手动输入工具名...')}
-                          placeholder={t('gateway.manual_tool_name_placeholder', '手动输入工具名...')}
-                          value={manualToolInputs[index] || ''}
-                          style={{ flex: 1, minWidth: 0 }}
-                          onChange={(e) =>
-                            setManualToolInputs((prev) => ({ ...prev, [index]: e.target.value }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              addManualTool(index);
+                    {isStdio && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                        <Select
+                          size="sm"
+                          variant="bordered"
+                          labelPlacement="outside"
+                          disallowEmptySelection
+                          label={t('gateway.startup_policy')}
+                          selectedKeys={[server.policy || 'onDemand']}
+                          onSelectionChange={(keys) => {
+                            const next = Array.from(keys)[0];
+                            if (next !== undefined) {
+                              updateBasicField(index, 'policy', String(next));
                             }
                           }}
-                        />
-                        <button
-                          type="button"
-                          className="small"
-                          style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-                          onClick={() => addManualTool(index)}
                         >
-                          {t('common.add')}
-                        </button>
+                          <SelectItem key="onDemand">{t('gateway.policy_on_demand')}</SelectItem>
+                          <SelectItem key="onStart">{t('gateway.policy_on_start')}</SelectItem>
+                        </Select>
+
+                        <div className="pb-1.5">
+                          <Switch
+                            size="sm"
+                            isSelected={Boolean(server.preinstalled)}
+                            onValueChange={(checked) =>
+                              updateBasicField(index, 'preinstalled', checked)
+                            }
+                          >
+                            <span className="text-sm">{t('gateway.preinstalled')}</span>
+                          </Switch>
+                        </div>
                       </div>
                     )}
 
-                    {isWhitelist && probedTools.length > 0 && (
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <button
-                          type="button"
-                          className="small"
-                          onClick={() =>
-                            patchServer(index, (srv) => ({
-                              ...srv,
-                              allowedTools: probedTools.map((tool) => tool.name).filter(Boolean),
-                            }))
-                          }
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+                      <Textarea
+                        size="sm"
+                        variant="bordered"
+                        labelPlacement="outside"
+                        className={
+                          (server.instructions || '').trim() !== ''
+                            ? 'md:col-span-2'
+                            : 'md:col-span-3'
+                        }
+                        minRows={3}
+                        label={t('gateway.service_instructions', '使用说明 (Instructions)')}
+                        value={server.instructions || ''}
+                        placeholder={t(
+                          'gateway.mcp_instructions_placeholder',
+                          '留空时自动透传上游 MCP Server 的 instructions；填写后可选择覆盖或追加到上游说明末尾',
+                        )}
+                        onValueChange={(val) => updateBasicField(index, 'instructions', val)}
+                      />
+
+                      {(server.instructions || '').trim() !== '' && (
+                        <Select
+                          size="sm"
+                          variant="bordered"
+                          labelPlacement="outside"
+                          disallowEmptySelection
+                          label={t('gateway.instructions_mode', '说明合并模式')}
+                          selectedKeys={[server.instructionsMode || 'replace']}
+                          onSelectionChange={(keys) => {
+                            const next = Array.from(keys)[0];
+                            if (next !== undefined) {
+                              updateBasicField(index, 'instructionsMode', String(next));
+                            }
+                          }}
                         >
-                          {t('gateway.select_all_probed', '全选探测工具')}
-                        </button>
-                        <button
-                          type="button"
-                          className="small"
-                          onClick={() =>
-                            patchServer(index, (srv) => ({
-                              ...srv,
-                              allowedTools: [],
-                            }))
-                          }
-                        >
-                          {t('common.clear')}
-                        </button>
+                          <SelectItem key="replace">
+                            {t('gateway.instructions_mode_replace', '覆盖上游说明（默认）')}
+                          </SelectItem>
+                          <SelectItem key="append">
+                            {t('gateway.instructions_mode_append', '追加到上游说明末尾')}
+                          </SelectItem>
+                        </Select>
+                      )}
+                    </div>
+
+                    {probe?.result?.upstreamInstructions && (
+                      <div className="space-y-1">
+                        <div className="text-xs font-medium text-default-600">
+                          {t('gateway.upstream_instructions_preview', '探测到的上游使用说明参考')}
+                        </div>
+                        <div className="p-3 rounded-medium border border-divider bg-content2/40 text-xs text-default-600 whitespace-pre-wrap">
+                          {probe.result.upstreamInstructions}
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  {filteredToolNames.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '14px',
-                        borderRadius: '6px',
-                        border: '1px dashed var(--border)',
-                        textAlign: 'center',
-                        fontSize: '12.5px',
-                        color: 'var(--muted)',
-                      }}
-                    >
-                      {allToolNames.length === 0
-                        ? t(
-                            'gateway.no_probed_tools_hint',
-                            '点击右上角「探测上游工具」拉取工具列表，或在白名单模式下手动添加工具名。',
-                          )
-                        : t('common.no_results')}
+                  {/* 2. 连接与上游代理 */}
+                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                    <div className="text-sm font-semibold text-foreground">
+                      {isStdio
+                        ? t('gateway.stdio_command_and_env', '启动命令与环境变量')
+                        : t('gateway.connection_and_proxy', '连接与上游代理')}
                     </div>
-                  ) : (
-                    <div className="stack" style={{ gap: '8px' }}>
-                      {filteredToolNames.map((toolName) => {
-                        const upstreamTool = probedMap.get(toolName);
-                        const ov = server.toolOverrides?.[toolName];
-                        const hasOverride = Boolean(ov);
-                        const isLocalOnly = Boolean(probe?.result) && !upstreamTool;
-                        const toolKey = `${index}:${toolName}`;
-                        const isExpanded = expandedTool === toolKey;
-                        const effectiveDesc = ov?.description ?? upstreamTool?.description ?? '';
 
-                        const schemaText =
-                          schemaDrafts[toolKey] !== undefined
-                            ? schemaDrafts[toolKey]
-                            : formatJsonObject(ov?.inputSchema);
-                        const metaText =
-                          metaDrafts[toolKey] !== undefined
-                            ? metaDrafts[toolKey]
-                            : formatJsonObject(ov?.meta);
+                    {isStdio ? (
+                      <>
+                        <Input
+                          size="sm"
+                          variant="bordered"
+                          labelPlacement="outside"
+                          classNames={{ input: 'font-mono' }}
+                          label={t('gateway.command')}
+                          value={commandInputs[index] ?? ''}
+                          placeholder="python3 /path/to/mcp_server.py"
+                          onValueChange={(val) =>
+                            setCommandInputs((prev) => ({ ...prev, [index]: val }))
+                          }
+                          onBlur={() =>
+                            updateBasicField(index, 'command', commandInputs[index] || '')
+                          }
+                        />
 
-                        return (
-                          <div
-                            key={toolName}
-                            style={{
-                              background: 'var(--surface)',
-                              border: '1px solid var(--border)',
-                              borderRadius: '8px',
-                              padding: '10px 12px',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '10px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                              {isWhitelist && (
-                                <input
-                                  type="checkbox"
-                                  aria-label={`Allow ${toolName}`}
-                                  checked={allowedSet.has(toolName)}
-                                  onChange={(e) => toggleAllowedTool(index, toolName, e.target.checked)}
-                                />
-                              )}
-
-                              <div style={{ flex: 1, minWidth: '180px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                  <code style={{ fontWeight: 600 }}>{toolName}</code>
-                                  {hasOverride && (
-                                    <span className="chip accent">
-                                      {t('gateway.tool_overridden', '已覆盖')}
-                                    </span>
-                                  )}
-                                  {isLocalOnly && (
-                                    <span className="chip">
-                                      {t('gateway.tool_local_only', '仅本地配置')}
-                                    </span>
-                                  )}
-                                </div>
-                                {effectiveDesc && (
-                                  <div
-                                    style={{ fontSize: '12px', color: 'var(--ink-2)', marginTop: '2px' }}
-                                    className="line-clamp-2"
-                                  >
-                                    {effectiveDesc}
-                                  </div>
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <div className="text-xs font-semibold text-foreground">
+                                {t('gateway.env_variables')}
+                              </div>
+                              <div className="text-xs text-default-500">
+                                {t(
+                                  'gateway.mcp_env_hint',
+                                  '支持 {{ .Config.key }} 与 {{ .Request.Claims.* }}',
                                 )}
                               </div>
-
-                              <button
-                                type="button"
-                                className={isExpanded ? 'small primary' : 'small'}
-                                onClick={() => setExpandedTool(isExpanded ? null : toolKey)}
-                              >
-                                <LocalIcon icon="lucide:edit" width={13} height={13} />
-                                {isExpanded
-                                  ? t('gateway.collapse_override', '收起覆盖')
-                                  : t('gateway.configure_override', '覆盖配置')}
-                              </button>
                             </div>
+                            <Button
+                              size="sm"
+                              variant="bordered"
+                              className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
+                              startContent={<Plus className="w-3.5 h-3.5" />}
+                              onPress={() =>
+                                addKeyValueEntry(
+                                  index,
+                                  'env',
+                                  ['API_TOKEN', 'AUTH_TOKEN', 'OPENAI_API_KEY'],
+                                  'ENV_VAR_',
+                                )
+                              }
+                            >
+                              {t('gateway.add_env_variable')}
+                            </Button>
+                          </div>
 
-                            {isExpanded && (
-                              <div
-                                style={{
-                                  borderTop: '1px solid var(--grid)',
-                                  paddingTop: '10px',
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  gap: '12px',
+                          {Object.entries(server.env || {}).map(([envKey, envVal], envIdx) => (
+                            <div key={envIdx} className="flex items-center gap-2">
+                              <Input
+                                size="sm"
+                                variant="bordered"
+                                className="flex-1"
+                                aria-label={t('gateway.env_key')}
+                                placeholder={t('gateway.env_key')}
+                                value={envKey}
+                                onValueChange={(val) =>
+                                  updateKeyValueMap(index, 'env', envIdx, 'key', val)
+                                }
+                              />
+                              <Input
+                                size="sm"
+                                variant="bordered"
+                                className="flex-[2]"
+                                aria-label={t('gateway.env_value')}
+                                placeholder={t('gateway.env_value')}
+                                value={String(envVal)}
+                                onValueChange={(val) =>
+                                  updateKeyValueMap(index, 'env', envIdx, 'value', val)
+                                }
+                              />
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                                aria-label={t('common.delete')}
+                                onPress={() => removeKeyValueEntry(index, 'env', envIdx)}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <Input
+                          size="sm"
+                          variant="bordered"
+                          labelPlacement="outside"
+                          label={t('gateway.url')}
+                          placeholder="https://mcp.example.com/mcp 或 {{ .Config.baseUrl }}/mcp"
+                          description={t(
+                            'gateway.mcp_url_hint',
+                            '支持使用 {{ .Config.key }} 动态拼接上游地址',
+                          )}
+                          value={server.url || ''}
+                          onValueChange={(val) => updateBasicField(index, 'url', val)}
+                        />
+
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <div className="text-xs font-semibold text-foreground">
+                                {t('gateway.mcp_headers')}
+                              </div>
+                              <div className="text-xs text-default-500">
+                                {t('gateway.mcp_headers_hint')}
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="bordered"
+                              className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
+                              startContent={<Plus className="w-3.5 h-3.5" />}
+                              onPress={() =>
+                                addKeyValueEntry(
+                                  index,
+                                  'headers',
+                                  ['Authorization', 'X-User-Id', 'X-Tenant-Id'],
+                                  'X-Header-',
+                                )
+                              }
+                            >
+                              {t('gateway.add_header')}
+                            </Button>
+                          </div>
+
+                          {Object.entries(server.headers || {}).map(([hdrKey, hdrVal], hdrIdx) => (
+                            <div key={hdrIdx} className="flex items-center gap-2">
+                              <Input
+                                size="sm"
+                                variant="bordered"
+                                className="flex-1"
+                                aria-label={t('gateway.header_name_placeholder')}
+                                placeholder={t('gateway.header_name_placeholder')}
+                                value={hdrKey}
+                                onValueChange={(val) =>
+                                  updateKeyValueMap(index, 'headers', hdrIdx, 'key', val)
+                                }
+                              />
+                              <Input
+                                size="sm"
+                                variant="bordered"
+                                className="flex-[2]"
+                                aria-label={t('gateway.header_value_placeholder')}
+                                placeholder={t('gateway.header_value_placeholder')}
+                                value={String(hdrVal)}
+                                onValueChange={(val) =>
+                                  updateKeyValueMap(index, 'headers', hdrIdx, 'value', val)
+                                }
+                              />
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                                aria-label={t('common.delete')}
+                                onPress={() => removeKeyValueEntry(index, 'headers', hdrIdx)}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="pt-3 border-t border-divider flex flex-col gap-3">
+                          <Switch
+                            size="sm"
+                            isSelected={Boolean(server.proxy)}
+                            onValueChange={(checked) => toggleProxy(index, checked)}
+                          >
+                            <span className="text-sm">
+                              {t(
+                                'gateway.enable_upstream_proxy',
+                                '启用上游代理 (HTTP / SOCKS5)',
+                              )}
+                            </span>
+                          </Switch>
+
+                          {server.proxy && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <Select
+                                size="sm"
+                                variant="bordered"
+                                labelPlacement="outside"
+                                disallowEmptySelection
+                                label={t('gateway.proxy_type')}
+                                selectedKeys={[server.proxy.type || 'http']}
+                                onSelectionChange={(keys) => {
+                                  const tp = Array.from(keys)[0];
+                                  if (tp !== undefined) {
+                                    updateProxyField(index, 'type', String(tp));
+                                  }
                                 }}
                               >
-                                <label className="field">
-                                  <span>{t('gateway.override_description', '描述覆盖 (Description)')}</span>
-                                  <textarea
-                                    rows={2}
-                                    value={ov?.description ?? ''}
-                                    placeholder={
-                                      upstreamTool?.description
-                                        ? `${t('gateway.upstream_default', '上游原值')}: ${upstreamTool.description}`
-                                        : t('gateway.override_description_placeholder', '留空沿用上游工具描述')
-                                    }
-                                    onChange={(e) =>
-                                      updateToolOverride(index, toolName, (prev) => ({
-                                        ...prev,
-                                        description: e.target.value,
-                                      }))
-                                    }
-                                  />
-                                </label>
+                                <SelectItem key="http">http</SelectItem>
+                                <SelectItem key="https">https</SelectItem>
+                                <SelectItem key="socks5">socks5</SelectItem>
+                                <SelectItem key="socks5h">socks5h</SelectItem>
+                              </Select>
+                              <Input
+                                size="sm"
+                                variant="bordered"
+                                labelPlacement="outside"
+                                label={t('gateway.proxy_host', '代理主机')}
+                                placeholder="proxy.internal"
+                                value={server.proxy.host || ''}
+                                onValueChange={(val) => updateProxyField(index, 'host', val)}
+                              />
+                              <Input
+                                size="sm"
+                                type="number"
+                                variant="bordered"
+                                labelPlacement="outside"
+                                label={t('gateway.proxy_port', '代理端口')}
+                                placeholder="8080"
+                                min={1}
+                                max={65535}
+                                value={server.proxy.port ? String(server.proxy.port) : ''}
+                                onValueChange={(val) => updateProxyField(index, 'port', val)}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
 
-                                <div>
-                                  <div style={{ fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                                    {t('gateway.override_annotations', 'Annotations 覆盖')}
+                  {/* 3. 公共变量 (Config) */}
+                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <div className="text-sm font-semibold text-foreground">
+                          {t('gateway.server_config_vars', '公共配置变量 (Config)')}
+                        </div>
+                        <div className="text-xs text-default-500">
+                          {t(
+                            'gateway.mcp_config_vars_hint',
+                            '在 URL / Headers / Env 中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}',
+                          )}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="bordered"
+                        className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
+                        startContent={<Plus className="w-3.5 h-3.5" />}
+                        onPress={() =>
+                          addKeyValueEntry(index, 'config', ['baseUrl', 'apiKey', 'region'], 'key')
+                        }
+                      >
+                        {t('gateway.add_config_var', '添加变量')}
+                      </Button>
+                    </div>
+
+                    {Object.entries(server.config || {}).map(([cfgKey, cfgVal], cfgIdx) => (
+                      <div key={cfgIdx} className="flex items-center gap-2">
+                        <Input
+                          size="sm"
+                          variant="bordered"
+                          className="flex-1"
+                          aria-label={t('gateway.config_key_placeholder', '变量键名')}
+                          placeholder={t('gateway.config_key_placeholder', '变量键名')}
+                          value={cfgKey}
+                          onValueChange={(val) =>
+                            updateKeyValueMap(index, 'config', cfgIdx, 'key', val)
+                          }
+                        />
+                        <Input
+                          size="sm"
+                          variant="bordered"
+                          className="flex-[2]"
+                          aria-label={t('gateway.config_value_placeholder', '变量值或模板')}
+                          placeholder={t('gateway.config_value_placeholder', '变量值或模板')}
+                          value={String(cfgVal)}
+                          onValueChange={(val) =>
+                            updateKeyValueMap(index, 'config', cfgIdx, 'value', val)
+                          }
+                        />
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="light"
+                          className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                          aria-label={t('common.delete')}
+                          onPress={() => removeKeyValueEntry(index, 'config', cfgIdx)}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 4. 工具治理 (Allowed Tools & Tool Overrides) */}
+                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <div className="text-sm font-semibold text-foreground">
+                          {t(
+                            'gateway.mcp_tool_governance',
+                            '工具治理 (Allowed Tools & Tool Overrides)',
+                          )}
+                        </div>
+                        <div className="text-xs text-default-500">
+                          {isWhitelist
+                            ? t('gateway.whitelist_summary', {
+                                count: server.allowedTools?.length || 0,
+                                defaultValue: `当前为白名单模式：仅暴露已勾选的 ${server.allowedTools?.length || 0} 个工具`,
+                              })
+                            : t(
+                                'gateway.all_tools_summary',
+                                '当前暴露上游全部工具（仍可为指定工具配置描述/Schema/Annotations/Meta 覆盖）',
+                              )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Tabs
+                          size="sm"
+                          radius="full"
+                          variant="solid"
+                          aria-label={t('gateway.tool_exposure_mode', '工具暴露模式')}
+                          selectedKey={isWhitelist ? 'whitelist' : 'all'}
+                          classNames={{
+                            tabList: 'bg-default-200/70 dark:bg-zinc-800 p-1',
+                            cursor: 'bg-content1 dark:bg-zinc-700 shadow-sm',
+                            tabContent:
+                              'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-semibold text-default-500',
+                          }}
+                          onSelectionChange={(k) =>
+                            setExposureMode(index, String(k) === 'whitelist')
+                          }
+                        >
+                          <Tab
+                            key="all"
+                            textValue={t('gateway.expose_all_tools', '全部上游工具')}
+                            title={t('gateway.expose_all_tools', '全部上游工具')}
+                          />
+                          <Tab
+                            key="whitelist"
+                            textValue={t('gateway.whitelist_only', '仅允许白名单')}
+                            title={t('gateway.whitelist_only', '仅允许白名单')}
+                          />
+                        </Tabs>
+
+                        <Button
+                          size="sm"
+                          color="primary"
+                          isLoading={Boolean(probe?.loading)}
+                          startContent={
+                            !probe?.loading ? <RefreshCw className="w-3.5 h-3.5" /> : undefined
+                          }
+                          onPress={() => handleProbe(index)}
+                        >
+                          {probe?.loading
+                            ? t('gateway.probing_upstream', '探测中...')
+                            : t('gateway.probe_upstream_tools', '探测上游工具')}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {probe?.error && (
+                      <div className="flex items-start gap-2 rounded-medium border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{probe.error}</span>
+                      </div>
+                    )}
+
+                    {probe?.result?.warnings && probe.result.warnings.length > 0 && (
+                      <div className="flex items-start gap-2 rounded-medium border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-700 dark:text-warning">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{probe.result.warnings.join(' ')}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Input
+                        size="sm"
+                        variant="bordered"
+                        isClearable
+                        className="flex-1 min-w-[200px]"
+                        aria-label={t('gateway.search_tools_placeholder', '筛选工具名称或描述...')}
+                        placeholder={t('gateway.search_tools_placeholder', '筛选工具名称或描述...')}
+                        value={toolSearch[index] || ''}
+                        onValueChange={(val) =>
+                          setToolSearch((prev) => ({ ...prev, [index]: val }))
+                        }
+                        onClear={() => setToolSearch((prev) => ({ ...prev, [index]: '' }))}
+                        startContent={<Search className="w-3.5 h-3.5 text-default-400" />}
+                      />
+
+                      {isWhitelist && (
+                        <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                          <Input
+                            size="sm"
+                            variant="bordered"
+                            className="flex-1"
+                            aria-label={t('gateway.manual_tool_name_placeholder', '手动输入工具名...')}
+                            placeholder={t(
+                              'gateway.manual_tool_name_placeholder',
+                              '手动输入工具名...',
+                            )}
+                            value={manualToolInputs[index] || ''}
+                            onValueChange={(val) =>
+                              setManualToolInputs((prev) => ({ ...prev, [index]: val }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                addManualTool(index);
+                              }
+                            }}
+                          />
+                          <Button
+                            size="sm"
+                            variant="bordered"
+                            className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
+                            onPress={() => addManualTool(index)}
+                          >
+                            {t('common.add')}
+                          </Button>
+                        </div>
+                      )}
+
+                      {isWhitelist && probedTools.length > 0 && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button
+                            size="sm"
+                            variant="bordered"
+                            onPress={() =>
+                              patchServer(index, (srv) => ({
+                                ...srv,
+                                allowedTools: probedTools.map((tool) => tool.name).filter(Boolean),
+                              }))
+                            }
+                          >
+                            {t('gateway.select_all_probed', '全选探测工具')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="bordered"
+                            onPress={() =>
+                              patchServer(index, (srv) => ({
+                                ...srv,
+                                allowedTools: [],
+                              }))
+                            }
+                          >
+                            {t('common.clear')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+
+                    {filteredToolNames.length === 0 ? (
+                      <div className="p-4 rounded-medium border border-dashed border-divider bg-content1/50 text-center text-xs text-default-500">
+                        {allToolNames.length === 0
+                          ? t(
+                              'gateway.no_probed_tools_hint',
+                              '点击右上角「探测上游工具」拉取工具列表，或在白名单模式下手动添加工具名。',
+                            )
+                          : t('common.no_results')}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {filteredToolNames.map((toolName) => {
+                          const upstreamTool = probedMap.get(toolName);
+                          const ov = server.toolOverrides?.[toolName];
+                          const hasOverride = Boolean(ov);
+                          const isLocalOnly = Boolean(probe?.result) && !upstreamTool;
+                          const toolKey = `${index}:${toolName}`;
+                          const isToolExpanded = expandedTool === toolKey;
+                          const effectiveDesc = ov?.description ?? upstreamTool?.description ?? '';
+
+                          const schemaText =
+                            schemaDrafts[toolKey] !== undefined
+                              ? schemaDrafts[toolKey]
+                              : formatJsonObject(ov?.inputSchema);
+                          const metaText =
+                            metaDrafts[toolKey] !== undefined
+                              ? metaDrafts[toolKey]
+                              : formatJsonObject(ov?.meta);
+
+                          return (
+                            <Card
+                              key={toolName}
+                              shadow="none"
+                              className="border border-divider bg-content1 overflow-visible"
+                            >
+                              <CardBody className="p-3 flex flex-col gap-3">
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                  {isWhitelist && (
+                                    <Checkbox
+                                      size="sm"
+                                      aria-label={`Allow ${toolName}`}
+                                      isSelected={allowedSet.has(toolName)}
+                                      onValueChange={(checked) =>
+                                        toggleAllowedTool(index, toolName, checked)
+                                      }
+                                    />
+                                  )}
+
+                                  <div className="flex-1 min-w-[180px]">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <code className="text-sm font-semibold text-foreground font-mono">
+                                        {toolName}
+                                      </code>
+                                      {hasOverride && (
+                                        <Chip
+                                          size="sm"
+                                          variant="flat"
+                                          color="primary"
+                                          className="h-5 text-[11px]"
+                                        >
+                                          {t('gateway.tool_overridden', '已覆盖')}
+                                        </Chip>
+                                      )}
+                                      {isLocalOnly && (
+                                        <Chip
+                                          size="sm"
+                                          variant="flat"
+                                          className="h-5 text-[11px]"
+                                        >
+                                          {t('gateway.tool_local_only', '仅本地配置')}
+                                        </Chip>
+                                      )}
+                                    </div>
+                                    {effectiveDesc && (
+                                      <div className="text-xs text-default-500 mt-0.5 line-clamp-2">
+                                        {effectiveDesc}
+                                      </div>
+                                    )}
                                   </div>
-                                  <div className="form-grid">
-                                    <label className="field">
-                                      <span>title</span>
-                                      <input
-                                        type="text"
-                                        placeholder={t('gateway.inherit_upstream', '沿用上游')}
-                                        value={typeof ov?.annotations?.title === 'string' ? ov.annotations.title : ''}
-                                        onChange={(e) => {
-                                          const val = e.target.value;
-                                          updateToolOverride(index, toolName, (prev) => {
-                                            const ann = { ...(prev.annotations || {}) };
-                                            if (val === '') {
-                                              delete ann.title;
-                                            } else {
-                                              ann.title = val;
-                                            }
-                                            return { ...prev, annotations: ann };
-                                          });
-                                        }}
-                                      />
-                                    </label>
 
-                                    {ANNOTATION_BOOL_KEYS.map((hintKey) => {
-                                      const rawVal = ov?.annotations?.[hintKey];
-                                      const selectVal =
-                                        rawVal === true ? 'true' : rawVal === false ? 'false' : 'inherit';
-                                      return (
-                                        <label key={hintKey} className="field">
-                                          <span>{hintKey}</span>
-                                          <select
-                                            value={selectVal}
-                                            onChange={(e) => {
-                                              const v = e.target.value;
+                                  <Button
+                                    size="sm"
+                                    variant={isToolExpanded ? 'solid' : 'flat'}
+                                    color={isToolExpanded ? 'primary' : 'default'}
+                                    startContent={<Pencil className="w-3.5 h-3.5" />}
+                                    onPress={() => setExpandedTool(isToolExpanded ? null : toolKey)}
+                                  >
+                                    {isToolExpanded
+                                      ? t('gateway.collapse_override', '收起覆盖')
+                                      : t('gateway.configure_override', '覆盖配置')}
+                                  </Button>
+                                </div>
+
+                                {isToolExpanded && (
+                                  <>
+                                    <Divider />
+                                    <div className="flex flex-col gap-3">
+                                      <Textarea
+                                        size="sm"
+                                        variant="bordered"
+                                        labelPlacement="outside"
+                                        minRows={2}
+                                        label={t(
+                                          'gateway.override_description',
+                                          '描述覆盖 (Description)',
+                                        )}
+                                        value={ov?.description ?? ''}
+                                        placeholder={
+                                          upstreamTool?.description
+                                            ? `${t('gateway.upstream_default', '上游原值')}: ${upstreamTool.description}`
+                                            : t(
+                                                'gateway.override_description_placeholder',
+                                                '留空沿用上游工具描述',
+                                              )
+                                        }
+                                        onValueChange={(val) =>
+                                          updateToolOverride(index, toolName, (prev) => ({
+                                            ...prev,
+                                            description: val,
+                                          }))
+                                        }
+                                      />
+
+                                      <div className="flex flex-col gap-2">
+                                        <div className="text-xs font-semibold text-foreground">
+                                          {t('gateway.override_annotations', 'Annotations 覆盖')}
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                          <Input
+                                            size="sm"
+                                            variant="bordered"
+                                            labelPlacement="outside"
+                                            label="title"
+                                            placeholder={t('gateway.inherit_upstream', '沿用上游')}
+                                            value={
+                                              typeof ov?.annotations?.title === 'string'
+                                                ? ov.annotations.title
+                                                : ''
+                                            }
+                                            onValueChange={(val) => {
                                               updateToolOverride(index, toolName, (prev) => {
                                                 const ann = { ...(prev.annotations || {}) };
-                                                if (v === 'inherit') {
-                                                  delete ann[hintKey];
+                                                if (val === '') {
+                                                  delete ann.title;
                                                 } else {
-                                                  ann[hintKey] = v === 'true';
+                                                  ann.title = val;
                                                 }
                                                 return { ...prev, annotations: ann };
                                               });
                                             }}
-                                          >
-                                            <option value="inherit">{t('gateway.inherit_upstream', '沿用上游')}</option>
-                                            <option value="true">true</option>
-                                            <option value="false">false</option>
-                                          </select>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
+                                          />
 
-                                <div className="field">
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                    <span className="field-label">
-                                      {t('gateway.override_input_schema', 'Input Schema 覆盖 (JSON)')}
-                                    </span>
-                                    <div style={{ display: 'flex', gap: '6px' }}>
-                                      {upstreamTool?.inputSchema && (
-                                        <button
-                                          type="button"
-                                          className="small"
-                                          onClick={() => {
-                                            const formatted = JSON.stringify(upstreamTool.inputSchema, null, 2);
-                                            handleJsonOverrideChange(index, toolName, 'inputSchema', formatted);
-                                          }}
-                                        >
-                                          {t('gateway.copy_upstream_schema', '从上游复制 Schema')}
-                                        </button>
-                                      )}
-                                      {schemaText.trim() !== '' && (
-                                        <button
-                                          type="button"
-                                          className="small"
-                                          onClick={() => {
-                                            try {
-                                              const parsed: unknown = JSON.parse(schemaText);
-                                              if (isPlainObject(parsed)) {
-                                                handleJsonOverrideChange(
-                                                  index,
-                                                  toolName,
-                                                  'inputSchema',
-                                                  JSON.stringify(parsed, null, 2),
-                                                );
-                                              }
-                                            } catch {
-                                              // Validation error is already shown below textarea.
-                                            }
-                                          }}
-                                        >
-                                          {t('gateway.format_json', '格式化')}
-                                        </button>
+                                          {ANNOTATION_BOOL_KEYS.map((hintKey) => {
+                                            const rawVal = ov?.annotations?.[hintKey];
+                                            const selectVal =
+                                              rawVal === true
+                                                ? 'true'
+                                                : rawVal === false
+                                                  ? 'false'
+                                                  : 'inherit';
+                                            return (
+                                              <Select
+                                                key={hintKey}
+                                                size="sm"
+                                                variant="bordered"
+                                                labelPlacement="outside"
+                                                disallowEmptySelection
+                                                label={hintKey}
+                                                selectedKeys={[selectVal]}
+                                                onSelectionChange={(keys) => {
+                                                  const v = Array.from(keys)[0];
+                                                  if (v === undefined) return;
+                                                  updateToolOverride(index, toolName, (prev) => {
+                                                    const ann = { ...(prev.annotations || {}) };
+                                                    if (v === 'inherit') {
+                                                      delete ann[hintKey];
+                                                    } else {
+                                                      ann[hintKey] = v === 'true';
+                                                    }
+                                                    return { ...prev, annotations: ann };
+                                                  });
+                                                }}
+                                              >
+                                                <SelectItem key="inherit">
+                                                  {t('gateway.inherit_upstream', '沿用上游')}
+                                                </SelectItem>
+                                                <SelectItem key="true">true</SelectItem>
+                                                <SelectItem key="false">false</SelectItem>
+                                              </Select>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                          <span className="text-xs font-medium text-foreground">
+                                            {t(
+                                              'gateway.override_input_schema',
+                                              'Input Schema 覆盖 (JSON)',
+                                            )}
+                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            {upstreamTool?.inputSchema && (
+                                              <Button
+                                                size="sm"
+                                                variant="bordered"
+                                                onPress={() => {
+                                                  const formatted = JSON.stringify(
+                                                    upstreamTool.inputSchema,
+                                                    null,
+                                                    2,
+                                                  );
+                                                  handleJsonOverrideChange(
+                                                    index,
+                                                    toolName,
+                                                    'inputSchema',
+                                                    formatted,
+                                                  );
+                                                }}
+                                              >
+                                                {t('gateway.copy_upstream_schema', '从上游复制 Schema')}
+                                              </Button>
+                                            )}
+                                            {schemaText.trim() !== '' && (
+                                              <Button
+                                                size="sm"
+                                                variant="bordered"
+                                                onPress={() => {
+                                                  try {
+                                                    const parsed: unknown = JSON.parse(schemaText);
+                                                    if (isPlainObject(parsed)) {
+                                                      handleJsonOverrideChange(
+                                                        index,
+                                                        toolName,
+                                                        'inputSchema',
+                                                        JSON.stringify(parsed, null, 2),
+                                                      );
+                                                    }
+                                                  } catch {
+                                                    // Error message shown below textarea
+                                                  }
+                                                }}
+                                              >
+                                                {t('gateway.format_json', '格式化')}
+                                              </Button>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <Textarea
+                                          size="sm"
+                                          variant="bordered"
+                                          minRows={5}
+                                          classNames={{ input: 'font-mono text-xs' }}
+                                          aria-label={t(
+                                            'gateway.override_input_schema',
+                                            'Input Schema 覆盖 (JSON)',
+                                          )}
+                                          placeholder={t(
+                                            'gateway.override_schema_placeholder',
+                                            '留空沿用上游 inputSchema；填写合法 JSON 对象则整体替换',
+                                          )}
+                                          value={schemaText}
+                                          isInvalid={Boolean(schemaErrors[toolKey])}
+                                          errorMessage={schemaErrors[toolKey]}
+                                          onValueChange={(val) =>
+                                            handleJsonOverrideChange(
+                                              index,
+                                              toolName,
+                                              'inputSchema',
+                                              val,
+                                            )
+                                          }
+                                        />
+                                      </div>
+
+                                      <Textarea
+                                        size="sm"
+                                        variant="bordered"
+                                        labelPlacement="outside"
+                                        minRows={3}
+                                        classNames={{ input: 'font-mono text-xs' }}
+                                        label={t('gateway.override_meta', '_meta 覆盖 (JSON)')}
+                                        placeholder={t(
+                                          'gateway.override_meta_placeholder',
+                                          '留空不追加 _meta；填写 JSON 对象将合并到 tools/list 与 tools/call 返回结果的 _meta',
+                                        )}
+                                        value={metaText}
+                                        isInvalid={Boolean(metaErrors[toolKey])}
+                                        errorMessage={metaErrors[toolKey]}
+                                        onValueChange={(val) =>
+                                          handleJsonOverrideChange(index, toolName, 'meta', val)
+                                        }
+                                      />
+
+                                      {hasOverride && (
+                                        <div className="flex justify-end">
+                                          <Button
+                                            size="sm"
+                                            variant="light"
+                                            className="text-default-500 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                                            onPress={() => resetToolOverride(index, toolName)}
+                                          >
+                                            {t('gateway.reset_tool_override', '恢复上游默认')}
+                                          </Button>
+                                        </div>
                                       )}
                                     </div>
-                                  </div>
-                                  <textarea
-                                    rows={5}
-                                    className="mono"
-                                    aria-label={t('gateway.override_input_schema', 'Input Schema 覆盖 (JSON)')}
-                                    placeholder={t(
-                                      'gateway.override_schema_placeholder',
-                                      '留空沿用上游 inputSchema；填写合法 JSON 对象则整体替换',
-                                    )}
-                                    value={schemaText}
-                                    onChange={(e) =>
-                                      handleJsonOverrideChange(index, toolName, 'inputSchema', e.target.value)
-                                    }
-                                  />
-                                  {schemaErrors[toolKey] && (
-                                    <span className="help" style={{ color: 'var(--critical-ink)' }}>
-                                      {schemaErrors[toolKey]}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="field">
-                                  <span className="field-label">
-                                    {t('gateway.override_meta', '_meta 覆盖 (JSON)')}
-                                  </span>
-                                  <textarea
-                                    rows={3}
-                                    className="mono"
-                                    aria-label={t('gateway.override_meta', '_meta 覆盖 (JSON)')}
-                                    placeholder={t(
-                                      'gateway.override_meta_placeholder',
-                                      '留空不追加 _meta；填写 JSON 对象将合并到 tools/list 与 tools/call 返回结果的 _meta',
-                                    )}
-                                    value={metaText}
-                                    onChange={(e) =>
-                                      handleJsonOverrideChange(index, toolName, 'meta', e.target.value)
-                                    }
-                                  />
-                                  {metaErrors[toolKey] && (
-                                    <span className="help" style={{ color: 'var(--critical-ink)' }}>
-                                      {metaErrors[toolKey]}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {hasOverride && (
-                                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                    <button
-                                      type="button"
-                                      className="small danger"
-                                      onClick={() => resetToolOverride(index, toolName)}
-                                    >
-                                      {t('gateway.reset_tool_override', '恢复上游默认')}
-                                    </button>
-                                  </div>
+                                  </>
                                 )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+                              </CardBody>
+                            </Card>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </CardBody>
               )}
-            </section>
+            </Card>
           );
         })
       )}
 
       {mcpServers.length > 0 && (
         <div>
-          <button type="button" className="small primary" onClick={addServer}>
-            <LocalIcon icon="lucide:plus" width={15} height={15} />
+          <Button
+            size="sm"
+            color="primary"
+            variant="flat"
+            startContent={<Plus className="w-4 h-4" />}
+            onPress={addServer}
+          >
             {t('gateway.add_mcp_server')}
-          </button>
+          </Button>
         </div>
       )}
     </div>
