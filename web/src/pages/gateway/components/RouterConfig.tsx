@@ -109,7 +109,7 @@ export function RouterConfig({
               size="sm"
               color="primary"
           radius="full"
-          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 font-medium shadow-sm shadow-black/10"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('allowOrigins', originInput);
@@ -181,7 +181,7 @@ export function RouterConfig({
               size="sm"
               color="primary"
           radius="full"
-          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 font-medium shadow-sm shadow-black/10"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('allowHeaders', headerInput);
@@ -234,7 +234,7 @@ export function RouterConfig({
               size="sm"
               color="primary"
           radius="full"
-          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 font-medium shadow-sm shadow-black/10"
               startContent={<LocalIcon icon="lucide:plus" />}
               onPress={() => {
                 addCorsItem('exposeHeaders', exposeHeaderInput);
@@ -360,7 +360,7 @@ export function RouterConfig({
               </div>
 
               {/* CORS配置部分 */}
-              <div className="bg-content2/40 p-4 rounded-large border border-divider">
+              <div className="bg-[#f7f7f9] dark:bg-zinc-800/60 p-4 rounded-2xl border border-black/[0.05]">
                 <div className="flex items-center gap-2 mb-4">
                   <Switch
                     size="sm"
@@ -463,7 +463,7 @@ export function RouterConfig({
                     </Select>
 
                     {(router.auth.mode || 'oauth2') === 'jwt' && (
-                      <div className="rounded-large border border-divider bg-content2/40 p-3.5 space-y-2">
+                      <div className="rounded-xl border border-black/[0.05] bg-white dark:bg-zinc-800 p-3.5 space-y-2">
                         <Checkbox
                           size="sm"
                           isSelected={
@@ -539,7 +539,7 @@ export function RouterConfig({
         <Button
           color="primary"
           radius="full"
-          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 font-medium shadow-sm shadow-black/10"
           startContent={<LocalIcon icon="lucide:plus" />}
           onPress={() => {
             const updatedRouters = [...routers];

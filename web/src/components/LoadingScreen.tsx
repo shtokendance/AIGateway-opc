@@ -8,7 +8,7 @@ export const LoadingScreen: React.FC = () => {
         <img src="/logo.png" alt="Logo" className="w-20 h-20" />
       </div>
       <Spinner size="lg" color="primary" />
-      <div className="mt-6 text-foreground/70">
+      <div className="mt-6 text-foreground">
         Loading application...
       </div>
     </div>

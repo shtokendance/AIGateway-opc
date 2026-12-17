@@ -19,26 +19,27 @@ import {
   Select,
   SelectItem,
   Spinner,
-  Tab,
   Table,
   TableBody,
   TableCell,
   TableColumn,
   TableHeader,
   TableRow,
-  Tabs,
   Tooltip,
   useDisclosure,
 } from '@heroui/react';
 import copy from 'copy-to-clipboard';
 import yaml from 'js-yaml';
 import {
+  Activity,
   ArrowUpDown,
   Brain,
   Building2,
   Check,
+  ChevronLeft,
   ChevronRight,
   Copy,
+  Crown,
   Download,
   History,
   LayoutGrid,
@@ -70,7 +71,9 @@ import {
   deleteMCPServer,
   exportMCPServer,
   getMCPServers,
+  getSystemStats,
   getTenant,
+  type SystemStats,
   getUserAuthorizedTenants,
   syncMCPServers,
   updateMCPServer,
@@ -170,6 +173,10 @@ export function GatewayManager() {
   const [copiedStates, setCopiedStates] = React.useState<{ [key: string]: boolean }>({});
   const [searchQuery, setSearchQuery] = React.useState('');
   const [sortBy, setSortBy] = React.useState<'name' | 'tools'>('name');
+  const [sysStats, setSysStats] = React.useState<SystemStats | null>(null);
+  const [statsHistory, setStatsHistory] = React.useState<Array<{ cpu: number; mem: number; net: number }>>([]);
+  const [page, setPage] = React.useState(1);
+  const PAGE_SIZE = 6;
 
   const toggleTheme = () => {
     const nextDark = !document.documentElement.classList.contains('dark');
@@ -193,6 +200,31 @@ export function GatewayManager() {
     });
 
     return () => observer.disconnect();
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    const fetchStats = async () => {
+      try {
+        const data = await getSystemStats();
+        if (active) {
+          setSysStats(data);
+          const mem = data.systemTotalMemoryBytes > 0
+            ? (data.memoryBytes / data.systemTotalMemoryBytes) * 100
+            : 0;
+          const net = (data.rxBytesPerSec + data.txBytesPerSec) / 1024;
+          setStatsHistory((prev) => [...prev.slice(-19), { cpu: data.cpuPercent, mem, net }]);
+        }
+      } catch {
+        // Keep last known stats on transient poll errors.
+      }
+    };
+    fetchStats();
+    const timer = window.setInterval(fetchStats, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -542,16 +574,39 @@ export function GatewayManager() {
 
   const totalServers = (mcpservers || []).length;
   const totalRouters = (mcpservers || []).reduce((acc, s) => acc + (s.routers?.length || 0), 0);
-  const totalTools = (mcpservers || []).reduce((acc, s) => acc + (s.tools?.length || 0), 0);
+  const totalTools = (mcpservers || []).reduce((acc, s) => {
+    const restTotal = (s.servers || []).length > 0 ? s.tools?.length || 0 : 0;
+    const mcpWhitelistTotal = (s.mcpServers || []).reduce(
+      (sum, ms) => sum + (ms.allowedTools?.length || 0),
+      0,
+    );
+    const mcpTotal = (s.mcpServers || []).length > 0
+      ? Math.max(s.tools?.length || 0, mcpWhitelistTotal)
+      : 0;
+    return acc + restTotal + mcpTotal;
+  }, 0);
 
-  const totalEnabledTools = (mcpservers || []).reduce(
-    (acc, s) =>
-      acc +
-      (s.servers || []).reduce((sum, sc) => sum + (sc.allowedTools?.length || 0), 0) +
-      (s.mcpServers || []).reduce((sum, ms) => sum + (ms.allowedTools?.length || 0), 0),
-    0,
-  );
-  const currentTenantObj = tenants.find((tn) => tn.name === selectedTenant);
+  const totalEnabledTools = (mcpservers || []).reduce((acc, s) => {
+    const restTotal = s.tools?.length || 0;
+    const restEnabled = (s.servers || []).reduce(
+      (sum, sc) => sum + Math.min(sc.allowedTools?.length || 0, restTotal || sc.allowedTools?.length || 0),
+      0,
+    );
+    const mcpEnabled = (s.mcpServers || []).reduce(
+      (sum, ms) => sum + (ms.allowedTools?.length || 0),
+      0,
+    );
+    return acc + restEnabled + mcpEnabled;
+  }, 0);
+  const httpCount = (mcpservers || []).filter((s) => (s.servers || []).length > 0).length;
+  const mcpCount = Math.max(0, totalServers - httpCount);
+  const enablementPct = totalTools > 0 ? Math.round((totalEnabledTools / totalTools) * 100) : 0;
+  const topRoutePrefixes = (mcpservers || [])
+    .flatMap((s) => (s.routers || []).map((r) => r.prefix))
+    .slice(0, 3);
+  const totalPages = Math.max(1, Math.ceil(filteredServers.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedServers = filteredServers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const isModalBusy = isOpen || isCreateOpen || isImportOpen;
 
   const tenantFilterItems = React.useMemo(
@@ -566,21 +621,23 @@ export function GatewayManager() {
   );
 
   const renderEndpointCopyRow = (protocol: string, url: string, copyKey: string) => (
-    <div className="flex items-center gap-3 rounded-medium border border-divider bg-content2/60 px-3 py-2">
-      <Chip size="sm" variant="flat" color="primary" className="min-w-[116px] justify-center font-medium">
+    <div className="flex items-center gap-3 rounded-xl bg-[#f7f7f9] dark:bg-zinc-900 px-3 py-2.5">
+      <span className="inline-flex items-center justify-center min-w-[116px] h-6 px-2.5 rounded-full bg-lavender-soft text-lavender-ink text-xs font-medium shrink-0">
         {protocol}
-      </Chip>
+      </span>
       <code className="flex-1 min-w-0 text-xs text-foreground break-all font-mono">{url}</code>
       <Tooltip content={t('common.copy')}>
         <Button
           isIconOnly
           size="sm"
+          radius="full"
           variant="flat"
+          className="h-8 w-8 min-w-8 bg-white dark:bg-zinc-800 border border-black/[0.05] text-default-600"
           onPress={() => handleCopyWithIcon(url, copyKey)}
           aria-label={`${t('common.copy')} ${protocol}`}
         >
           {copiedStates[copyKey] ? (
-            <Check className="w-3.5 h-3.5 text-success" />
+            <Check className="w-3.5 h-3.5 text-lime-ink" />
           ) : (
             <Copy className="w-3.5 h-3.5" />
           )}
@@ -591,254 +648,352 @@ export function GatewayManager() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Row 1: Page Header (Title + circular icon buttons + secondary pill, matching example) */}
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">{t('gateway.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Tooltip content={isDark ? t('common.light') : t('common.dark')}>
-            <Button
-              isIconOnly
-              size="sm"
-              radius="full"
-              variant="light"
-              className="w-9 h-9 bg-[#ebebeb] dark:bg-zinc-800 text-default-600"
-              onPress={toggleTheme}
-              aria-label={t('common.switch_theme')}
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* KPI Stat Cards — exact HeroUI Pro Dashboard card structure */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card shadow="none" className={PRO_CARD}>
-          <CardBody className="p-4 lg:p-5 flex flex-col gap-3">
-            <span className="text-sm font-medium text-default-500 truncate">
-              {t('gateway.tenant_name')}
-            </span>
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="text-2xl leading-8 font-bold tracking-tight text-foreground truncate">
-                {selectedTenant || t('common.all')}
-              </div>
-              <span className="text-xs leading-5 font-medium px-2 py-0.5 rounded-full bg-default-100 text-default-600 dark:bg-zinc-800 dark:text-zinc-300 truncate max-w-[110px] shrink-0">
-                {currentTenantObj ? currentTenantObj.prefix : `${tenants.length} 个`}
-              </span>
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card shadow="none" className={PRO_CARD}>
-          <CardBody className="p-4 lg:p-5 flex flex-col gap-3">
-            <span className="text-sm font-medium text-default-500 truncate">
-              {t('gateway.services_count')}
-            </span>
-            <div className="flex items-center gap-2">
-              <div className="text-2xl leading-8 font-bold tracking-tight tabular-nums text-foreground">
-                {totalServers}
-              </div>
-              <span className="text-xs leading-5 font-medium px-2 py-0.5 rounded-full bg-default-100 text-default-600 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
-                {t('gateway.filtered_count')} {filteredServers.length}
-              </span>
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card shadow="none" className={PRO_CARD}>
-          <CardBody className="p-4 lg:p-5 flex flex-col gap-3">
-            <span className="text-sm font-medium text-default-500 truncate">
-              {t('gateway.routing_config')}
-            </span>
-            <div className="flex items-center gap-2">
-              <div className="text-2xl leading-8 font-bold tracking-tight tabular-nums text-foreground">
-                {totalRouters}
-              </div>
-              <span className="text-xs leading-5 font-medium px-2 py-0.5 rounded-full bg-default-100 text-default-600 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
-                {t('gateway.routes')}
-              </span>
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card shadow="none" className={PRO_CARD}>
-          <CardBody className="p-4 lg:p-5 flex flex-col gap-3">
-            <span className="text-sm font-medium text-default-500 truncate">
-              {t('gateway.tools')}
-            </span>
-            <div className="flex items-center gap-2">
-              <div className="text-2xl leading-8 font-bold tracking-tight tabular-nums text-foreground">
-                {totalTools}
-              </div>
-              <span className="text-xs leading-5 font-medium px-2 py-0.5 rounded-full bg-success-50 text-success-600 dark:bg-success/15 dark:text-success shrink-0 tabular-nums">
-                ↑ {totalEnabledTools} {t('gateway.enabled')}
-              </span>
-            </div>
-          </CardBody>
-        </Card>
-      </div>
-
-
-      {/* Main Services & Routes Card */}
-      <Card shadow="none" className={PRO_CARD}>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-baseline gap-2 shrink-0">
-              <h2 className="text-base font-semibold text-foreground">
-                {t('gateway.services_list')}
-              </h2>
-              <span className="text-sm text-default-400 tabular-nums">
-                {filteredServers.length}
-              </span>
-            </div>
-            <Tabs
-              size="sm"
-              radius="full"
-              variant="solid"
-              aria-label={t('gateway.view_mode')}
-              selectedKey={viewMode}
-              isDisabled={isModalBusy}
-              classNames={{
-                tabList: 'h-9 bg-[#e7e6e7] dark:bg-zinc-800 p-1 border-0',
-                cursor: 'bg-content1 dark:bg-zinc-700 shadow-sm',
-                tab: 'h-7 px-3.5 text-[13px]',
-                tabContent:
-                  'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-medium text-default-500',
-              }}
-              onSelectionChange={(key) => {
-                const mode = String(key);
-                setViewMode(mode);
-                localStorage.setItem('gateway_view_mode', mode);
-              }}
-            >
-              <Tab
-                key="table"
-                textValue={t('gateway.table_view')}
-                title={
-                  <div className="flex items-center gap-1.5">
-                    <TableProperties className="w-3.5 h-3.5" />
-                    <span>{t('gateway.table_view')}</span>
-                  </div>
-                }
-              />
-              <Tab
-                key="card"
-                textValue={t('gateway.card_view')}
-                title={
-                  <div className="flex items-center gap-1.5">
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    <span>{t('gateway.card_view')}</span>
-                  </div>
-                }
-              />
-            </Tabs>
+      {/* Row 1: Page Header (reference medspa title + circular utility button) */}
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div>
+          <h1 className="text-[26px] leading-8 font-medium tracking-tight text-foreground">{t('gateway.title')}</h1>
+          <div className="flex items-center gap-3 mt-1 text-[13px] text-default-500">
+            <span>{totalServers} {t('gateway.services_count')}</span>
+            <span>{totalTools} {t('gateway.tools')}</span>
+            <span>{totalRouters} {t('gateway.routes')}</span>
           </div>
+        </div>
+        <Tooltip content={isDark ? t('common.light') : t('common.dark')}>
+          <Button
+            isIconOnly
+            size="sm"
+            radius="full"
+            variant="flat"
+            className="w-10 h-10 bg-white dark:bg-zinc-900 border border-black/[0.06] dark:border-white/10 text-default-700 shadow-sm"
+            onPress={toggleTheme}
+            aria-label={t('common.switch_theme')}
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </Button>
+        </Tooltip>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+      {/* Pastel Metric Cards — reference 4-column composition backed by real gateway data */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* Card 1: Lime real-time process CPU & memory card */}
+        <Card shadow="none" className="pastel-card bg-lime border-0">
+          <CardBody className="p-5 flex flex-col justify-between gap-3 min-h-[196px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-medium text-lime-ink">
+                <Activity className="w-4 h-4" />
+                <span>{t('gateway.runtime_status')}</span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-white text-lime-ink shadow-sm">
+                <span className={`w-1.5 h-1.5 rounded-full ${sysStats ? 'bg-lime-ink' : 'bg-default-400'}`} />
+                {t('gateway.realtime')}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[38px] leading-none font-normal tracking-tight text-[#18181b] tabular-nums">
+                {sysStats ? sysStats.memoryMb.toFixed(0) : '--'}
+              </span>
+              <span className="text-sm text-lime-ink/80">MB {t('gateway.memory_usage')}</span>
+            </div>
+            <div className="mt-auto space-y-1.5">
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-xs font-medium text-[#18181b]">
+                  <span>{t('gateway.cpu_usage')}</span>
+                  <span className="tabular-nums">{sysStats ? `${sysStats.cpuPercent.toFixed(1)}%` : '--'}</span>
+                </div>
+                <Sparkline points={statsHistory.map((p) => p.cpu)} stroke="#7c5cfc" fill="#8b6ff0" minCeiling={5} />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-xs font-medium text-[#18181b]">
+                  <span>{t('gateway.memory_usage')}</span>
+                  <span className="tabular-nums">
+                    {sysStats && sysStats.systemTotalMemoryBytes > 0
+                      ? `${((sysStats.memoryBytes / sysStats.systemTotalMemoryBytes) * 100).toFixed(1)}%`
+                      : '--'}
+                  </span>
+                </div>
+                <Sparkline points={statsHistory.map((p) => p.mem)} stroke="#3f5a12" fill="#65a30d" minCeiling={1} />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-xs font-medium text-[#18181b]">
+                  <span>{t('gateway.network_io')}</span>
+                  <span className="flex items-center gap-2 tabular-nums text-[11px]">
+                    <span className="text-lavender-ink">↓ {sysStats ? formatRate(sysStats.rxBytesPerSec) : '--'}/s</span>
+                    <span className="text-lime-ink">↑ {sysStats ? formatRate(sysStats.txBytesPerSec) : '--'}/s</span>
+                  </span>
+                </div>
+                <Sparkline points={statsHistory.map((p) => p.net)} stroke="#6d4ae0" fill="#8b6ff0" minCeiling={10} />
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+
+        {/* Card 2: White tenants card */}
+        <Card shadow="none" className="pastel-card bg-white border-0">
+          <CardBody className="p-5 flex flex-col justify-between gap-3 min-h-[196px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-[#f4f4f7] flex items-center justify-center text-default-600">
+                  <Building2 className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-sm font-medium text-foreground">{t('gateway.tenants_card')}</span>
+              </div>
+              <Button isIconOnly size="sm" variant="light" radius="full" className="h-7 w-7 min-w-7 text-default-400" onPress={() => navigate('/tenants')} aria-label={t('nav.tenants')}>
+                <MoreHorizontal className="w-4 h-4" />
+              </Button>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[36px] leading-none font-normal tracking-tight text-foreground tabular-nums">{tenants.length}</span>
+              <span className="text-sm text-default-500">/ {t('nav.tenants')}</span>
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs text-default-600">
+              {tenants.slice(0, 2).map((tn) => (
+                <div key={tn.id} className="flex items-center gap-1.5 truncate">
+                  <Check className="w-3.5 h-3.5 text-lavender-ink shrink-0" />
+                  <span className="truncate">{tn.name} ({tn.prefix})</span>
+                </div>
+              ))}
+              {tenants.length === 0 && <span className="text-default-400">—</span>}
+            </div>
+            <div className="mt-auto space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-medium text-foreground tabular-nums">
+                <span>{filteredServers.length} / {totalServers} {t('gateway.services_count')}</span>
+                <span>{totalServers > 0 ? Math.round((filteredServers.length / totalServers) * 100) : 0}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-[#efedf5] overflow-hidden">
+                <div className="h-full rounded-full bg-lavender-strong" style={{ width: `${totalServers > 0 ? (filteredServers.length / totalServers) * 100 : 0}%` }} />
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+
+        {/* Card 3: Lavender routes card */}
+        <Card shadow="none" className="pastel-card bg-lavender border-0">
+          <CardBody className="p-5 flex flex-col justify-between gap-3 min-h-[196px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-white/70 flex items-center justify-center text-lavender-ink">
+                  <Crown className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-sm font-medium text-lavender-ink">{t('gateway.routing_config')}</span>
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#18181b] text-white">HTTP / MCP</span>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[36px] leading-none font-normal tracking-tight text-[#18181b] tabular-nums">{totalRouters}</span>
+              <span className="text-sm text-lavender-ink/70">/ {t('gateway.routes')}</span>
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs text-lavender-ink">
+              {topRoutePrefixes.map((prefix) => (
+                <div key={prefix} className="flex items-center gap-1.5 truncate">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono truncate">{prefix}</span>
+                </div>
+              ))}
+              {topRoutePrefixes.length === 0 && <span className="opacity-60">—</span>}
+            </div>
+            <div className="mt-auto space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-medium text-[#18181b] tabular-nums">
+                <span>{httpCount} HTTP REST · {mcpCount} MCP</span>
+                <span>{totalServers > 0 ? Math.round((httpCount / totalServers) * 100) : 0}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/55 overflow-hidden">
+                <div className="h-full rounded-full bg-[#18181b]" style={{ width: `${totalServers > 0 ? (httpCount / totalServers) * 100 : 0}%` }} />
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+
+        {/* Card 4: Soft peach enablement card */}
+        <Card shadow="none" className="pastel-card bg-[#fbe6dc] border-0 text-peach-ink">
+          <CardBody className="p-5 flex flex-col justify-between gap-3 min-h-[196px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-white/75 flex items-center justify-center text-peach-ink">
+                  <Crown className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-sm font-medium text-peach-ink">{t('gateway.enablement_rate')}</span>
+              </div>
+              <Button isIconOnly size="sm" variant="light" radius="full" className="h-7 w-7 min-w-7 text-peach-ink/70 hover:text-peach-ink hover:bg-white/60" onPress={() => navigate('/config-versions')} aria-label={t('mcp.configVersions.title')}>
+                <MoreHorizontal className="w-4 h-4" />
+              </Button>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[36px] leading-none font-normal tracking-tight text-[#5c2a16] tabular-nums">{enablementPct}%</span>
+              <span className="text-sm text-peach-ink/70 tabular-nums">{totalEnabledTools} / {totalTools}</span>
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs text-peach-ink">
+              <div className="flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-peach-ink shrink-0" />
+                <span>{totalEnabledTools} {t('gateway.enabled_tools_count')}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-peach-ink shrink-0" />
+                <span>{Math.max(0, totalTools - totalEnabledTools)} {t('gateway.unused_tools')}</span>
+              </div>
+            </div>
+            <div className="mt-auto space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-medium text-[#5c2a16] tabular-nums">
+                <span>{t('gateway.tools')}</span>
+                <span>{enablementPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/70 overflow-hidden">
+                <div className="h-full rounded-full bg-[#d97757]" style={{ width: `${enablementPct}%` }} />
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+
+      {/* Main services table card */}
+      <Card shadow="none" className={`${PRO_CARD} w-full border-0`}>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-2">
+          <div className="flex items-baseline gap-2 shrink-0">
+            <h2 className="text-lg font-medium tracking-tight text-foreground">
+              {t('gateway.services_list')}
+            </h2>
+            <span className="text-sm text-default-400 tabular-nums">
+              {filteredServers.length}
+            </span>
             <Tooltip content={t('gateway.sync')}>
               <Button
                 isIconOnly
                 size="sm"
                 radius="full"
                 variant="light"
-                className="w-9 h-9 bg-[#ebebeb] dark:bg-zinc-800 text-default-700"
+                className="w-8 h-8 min-w-8 ml-1 text-default-500 hover:text-foreground hover:bg-[#f4f4f7]"
                 onPress={handleSync}
                 isDisabled={isLoading || isModalBusy}
                 aria-label={t('gateway.sync')}
               >
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
               </Button>
             </Tooltip>
-            <Select
-              aria-label={t('gateway.select_tenant')}
-              variant="flat"
-              radius="full"
-              size="sm"
-              className="w-36"
-              startContent={<Building2 className="w-3.5 h-3.5 text-default-500 shrink-0" />}
-              disallowEmptySelection
-              items={tenantFilterItems}
-              selectedKeys={[selectedTenant || '__all__']}
-              classNames={{
-                trigger: 'h-9 min-h-9 bg-[#ebebeb] dark:bg-zinc-800 border-0 shadow-none data-[hover=true]:bg-default-200',
-                value: 'text-[13px] font-medium',
-              }}
-              onSelectionChange={(keys) => {
-                const first = Array.from(keys)[0];
-                if (first !== undefined) {
-                  setSelectedTenant(first === '__all__' ? undefined : String(first));
-                }
-              }}
-            >
-              {(item) => <SelectItem key={item.key}>{item.label}</SelectItem>}
-            </Select>
-            <Dropdown placement="bottom-end">
-              <DropdownTrigger>
-                <Button
-                  size="sm"
-                  radius="full"
-                  variant="flat"
-                  className="h-9 px-3.5 bg-[#ebebeb] dark:bg-zinc-800 text-default-700 font-medium border-0"
-                  startContent={<ArrowUpDown className="w-3.5 h-3.5" />}
-                >
-                  {t('common.sort')}
-                </Button>
-              </DropdownTrigger>
-              <DropdownMenu
-                aria-label={t('common.sort')}
-                selectedKeys={[sortBy]}
-                selectionMode="single"
-                onSelectionChange={(keys) => setSortBy(String(Array.from(keys)[0]) as 'name' | 'tools')}
-              >
-                <DropdownItem key="name">{t('common.sort_by_name')}</DropdownItem>
-                <DropdownItem key="tools">{t('common.sort_by_tools')}</DropdownItem>
-              </DropdownMenu>
-            </Dropdown>
+          </div>
 
-            <Input
-              id="gateway-search-input"
-              aria-label={t('common.search')}
-              variant="bordered"
-              radius="full"
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
               size="sm"
-              isClearable
-              className="w-40 sm:w-56"
-              placeholder={t('gateway.search_placeholder')}
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-              onClear={() => setSearchQuery('')}
-              classNames={{
-                inputWrapper: 'h-9 min-h-9 bg-content1 border-divider shadow-none data-[hover=true]:border-default-400 group-data-[focus=true]:border-primary',
-                input: 'text-[13px]',
-              }}
-              startContent={<Search className="w-4 h-4 text-default-400" />}
-            />
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                color="primary"
-                radius="full"
-                className="h-9 font-medium px-4 shadow-sm shadow-primary/20"
-                startContent={<Plus className="w-4 h-4" />}
-                onPress={handleOpenCreate}
-                isDisabled={isModalBusy}
-              >
-                {t('gateway.add')}
-              </Button>
+              radius="full"
+              className="h-9 px-4 bg-[#18181b] text-white font-medium shadow-sm"
+              startContent={<Plus className="w-4 h-4" />}
+              onPress={handleOpenCreate}
+              isDisabled={isModalBusy}
+            >
+              {t('gateway.add')}
+            </Button>
+            <Button
+              size="sm"
+              radius="full"
+              variant="flat"
+              className="h-9 px-4 bg-[#f4f4f7] dark:bg-zinc-800 text-default-800 dark:text-zinc-100 font-medium border-0"
+              startContent={<Upload className="w-4 h-4" />}
+              onPress={onImportOpen}
+              isDisabled={isModalBusy}
+            >
+              {t('gateway.import_openapi')}
+            </Button>
+          </div>
+        </CardHeader>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label={t('gateway.select_tenant')}
+            variant="flat"
+            radius="full"
+            size="sm"
+            className="w-36"
+            startContent={<Building2 className="w-3.5 h-3.5 text-default-500 shrink-0" />}
+            disallowEmptySelection
+            items={tenantFilterItems}
+            selectedKeys={[selectedTenant || '__all__']}
+            classNames={{
+              trigger: 'h-9 min-h-9 bg-[#f4f4f7] dark:bg-zinc-900 border-0 shadow-none data-[hover=true]:bg-default-200',
+              value: 'text-[13px] font-medium',
+            }}
+            onSelectionChange={(keys) => {
+              const first = Array.from(keys)[0];
+              if (first !== undefined) {
+                setSelectedTenant(first === '__all__' ? undefined : String(first));
+                setPage(1);
+              }
+            }}
+          >
+            {(item) => <SelectItem key={item.key}>{item.label}</SelectItem>}
+          </Select>
+          <Dropdown placement="bottom-end">
+            <DropdownTrigger>
               <Button
                 size="sm"
                 radius="full"
                 variant="flat"
-                className="h-9 px-4 bg-[#ebebeb] dark:bg-zinc-800 text-default-800 dark:text-zinc-100 font-medium border-0"
-                startContent={<Upload className="w-4 h-4" />}
-                onPress={onImportOpen}
-                isDisabled={isModalBusy}
+                className="h-9 px-3.5 bg-[#f4f4f7] dark:bg-zinc-900 text-default-700 font-medium border-0"
+                startContent={<ArrowUpDown className="w-3.5 h-3.5" />}
               >
-                {t('gateway.import_openapi')}
+                {t('common.sort')}
               </Button>
-            </div>
+            </DropdownTrigger>
+            <DropdownMenu
+              aria-label={t('common.sort')}
+              selectedKeys={[sortBy]}
+              selectionMode="single"
+              onSelectionChange={(keys) => setSortBy(String(Array.from(keys)[0]) as 'name' | 'tools')}
+            >
+              <DropdownItem key="name">{t('common.sort_by_name')}</DropdownItem>
+              <DropdownItem key="tools">{t('common.sort_by_tools')}</DropdownItem>
+            </DropdownMenu>
+          </Dropdown>
+          <Input
+            id="gateway-search-input"
+            aria-label={t('common.search')}
+            variant="bordered"
+            radius="full"
+            size="sm"
+            isClearable
+            className="w-48 sm:w-64"
+            placeholder={t('gateway.search_placeholder')}
+            value={searchQuery}
+            onValueChange={(v) => { setSearchQuery(v); setPage(1); }}
+            onClear={() => { setSearchQuery(''); setPage(1); }}
+            classNames={{
+              inputWrapper: 'h-9 min-h-9 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none data-[hover=true]:bg-[#ececf1] group-data-[focus=true]:border-lavender-strong',
+              input: 'text-[13px]',
+            }}
+            startContent={<Search className="w-4 h-4 text-default-400" />}
+          />
           </div>
-        </CardHeader>
+          <div className="flex items-center gap-1" role="group" aria-label={t('gateway.view_mode')}>
+            <Tooltip content={t('gateway.table_view')}>
+              <Button
+                isIconOnly
+                size="sm"
+                radius="full"
+                variant="flat"
+                className={`w-9 h-9 ${viewMode === 'table' ? 'bg-[#18181b] text-white' : 'bg-[#f4f4f7] dark:bg-zinc-900 text-default-600'}`}
+                onPress={() => { setViewMode('table'); localStorage.setItem('gateway_view_mode', 'table'); }}
+                aria-label={t('gateway.table_view')}
+                aria-pressed={viewMode === 'table'}
+              >
+                <TableProperties className="w-4 h-4" />
+              </Button>
+            </Tooltip>
+            <Tooltip content={t('gateway.card_view')}>
+              <Button
+                isIconOnly
+                size="sm"
+                radius="full"
+                variant="flat"
+                className={`w-9 h-9 ${viewMode === 'card' ? 'bg-[#18181b] text-white' : 'bg-[#f4f4f7] dark:bg-zinc-900 text-default-600'}`}
+                onPress={() => { setViewMode('card'); localStorage.setItem('gateway_view_mode', 'card'); }}
+                aria-label={t('gateway.card_view')}
+                aria-pressed={viewMode === 'card'}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
 
         <CardBody className="p-0">
           {/* Content */}
@@ -909,7 +1064,7 @@ export function GatewayManager() {
                     >
                       <CardHeader className="flex items-start justify-between gap-2 px-5 pt-4 pb-2">
                         <div className="flex items-start gap-3 min-w-0 flex-1">
-                          <div className="w-9 h-9 rounded-lg bg-default-100 border border-divider flex items-center justify-center shrink-0 text-default-600">
+                          <div className={`w-9 h-9 rounded-xl border border-black/[0.04] flex items-center justify-center shrink-0 ${hasRestServer ? 'bg-lime text-lime-ink' : 'bg-lavender-soft text-lavender-ink'}`}>
                             {hasRestServer ? <Server className="w-4 h-4" /> : <Terminal className="w-4 h-4" />}
                           </div>
                           <div className="min-w-0 flex-1">
@@ -932,66 +1087,68 @@ export function GatewayManager() {
                           </div>
                         </div>
 
-                        <Dropdown placement="bottom-end">
-                          <DropdownTrigger>
+                        <div className="flex items-center gap-1 shrink-0 -mr-1">
+                          <Tooltip content={t('capabilities.view_capabilities')}>
                             <Button
                               isIconOnly
                               size="sm"
                               radius="full"
-                              variant="light"
-                              className="h-8 w-8 min-w-8 shrink-0 -mr-1.5 text-default-500 hover:text-foreground hover:bg-default-100"
-                              aria-label={t('common.more')}
-                              isDisabled={isModalBusy}
-                            >
-                              <MoreHorizontal className="w-4 h-4" />
-                            </Button>
-                          </DropdownTrigger>
-                          <DropdownMenu aria-label={t('common.more')}>
-                            <DropdownItem
-                              key="capabilities"
-                              startContent={<Brain className="w-4 h-4" />}
+                              variant="flat"
+                              className="h-7 w-7 min-w-7 bg-[#f4f4f7] text-default-600 hover:bg-lavender-soft hover:text-lavender-ink"
                               onPress={() =>
                                 navigate(
                                   `/gateway/capabilities/${encodeURIComponent(server.tenant || 'default')}/${encodeURIComponent(server.name)}`,
                                 )
                               }
+                              aria-label={t('capabilities.view_capabilities')}
+                              isDisabled={isModalBusy}
                             >
-                              {t('capabilities.view_capabilities')}
-                            </DropdownItem>
-                            <DropdownItem
-                              key="edit"
-                              startContent={<Pencil className="w-4 h-4" />}
+                              <Brain className="w-3.5 h-3.5" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t('gateway.edit')}>
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              radius="full"
+                              variant="flat"
+                              className="h-7 w-7 min-w-7 bg-[#f4f4f7] text-default-600 hover:bg-lavender-soft hover:text-lavender-ink"
                               onPress={() => handleEdit(server)}
+                              aria-label={t('gateway.edit')}
+                              isDisabled={isModalBusy}
                             >
-                              {t('gateway.edit')}
-                            </DropdownItem>
-                            <DropdownItem
-                              key="export"
-                              startContent={<Download className="w-4 h-4" />}
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t('gateway.export')}>
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              radius="full"
+                              variant="flat"
+                              className="h-7 w-7 min-w-7 bg-[#f4f4f7] text-default-600 hover:bg-lavender-soft hover:text-lavender-ink"
                               onPress={() => handleExport(server)}
+                              aria-label={t('gateway.export')}
+                              isDisabled={isModalBusy}
                             >
-                              {t('gateway.export')}
-                            </DropdownItem>
-                            <DropdownItem
-                              key="history"
-                              startContent={<History className="w-4 h-4" />}
-                              onPress={() =>
-                                navigate(`/config-versions?name=${encodeURIComponent(server.name)}`)
-                              }
-                            >
-                              {t('mcp.configVersions.title')}
-                            </DropdownItem>
-                            <DropdownItem
-                              key="delete"
-                              color="danger"
-                              className="text-danger"
-                              startContent={<Trash2 className="w-4 h-4" />}
+                              <Download className="w-3.5 h-3.5" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t('gateway.delete')} color="danger">
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              radius="full"
+                              variant="flat"
+                              className="h-7 w-7 min-w-7 bg-danger-50 text-danger hover:bg-danger-100 dark:bg-danger/15"
                               onPress={() => handleDelete(server)}
+                              aria-label={t('gateway.delete')}
+                              isDisabled={isModalBusy}
                             >
-                              {t('gateway.delete')}
-                            </DropdownItem>
-                          </DropdownMenu>
-                        </Dropdown>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </Tooltip>
+                        </div>
                       </CardHeader>
 
                       <CardBody className="px-5 py-2.5 space-y-3 flex-1">
@@ -1045,7 +1202,7 @@ export function GatewayManager() {
                               <span className="text-[11px] font-medium text-default-500">
                                 {t('gateway.tools')}
                               </span>
-                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-success-50 text-success-600 dark:bg-success/15 dark:text-success tabular-nums">
+                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-lime text-lime-ink tabular-nums">
                                 {hasRestServer
                                   ? `${enabledTools.length} / ${allTools.length}`
                                   : mcpHasWhitelist
@@ -1055,14 +1212,16 @@ export function GatewayManager() {
                             </div>
                             <Button
                               size="sm"
-                              variant="light"
-                              className="h-6 min-w-0 px-1.5 text-[11px] text-default-500 hover:text-foreground"
+                              variant="flat"
+                              radius="full"
+                              className="h-6 min-w-0 px-2.5 text-[11px] font-medium bg-lavender-soft text-lavender-ink hover:bg-lavender"
+                              endContent={<ChevronRight className="w-3 h-3" />}
                               onPress={() => {
                                 setCurrentModalServer(server);
                                 setIsToolsModalOpen(true);
                               }}
                             >
-                              {t('common.details')} →
+                              {t('common.details')}
                             </Button>
                           </div>
 
@@ -1081,7 +1240,7 @@ export function GatewayManager() {
                               {extraToolsCount > 0 && (
                                 <button
                                   type="button"
-                                  className="h-5 px-1.5 rounded-md bg-default-100 text-default-500 font-mono text-[11px] tabular-nums"
+                                  className="h-5 px-1.5 rounded-md bg-lavender-soft text-lavender-ink font-mono text-[11px] font-medium tabular-nums hover:bg-lavender transition-colors"
                                   onClick={() => {
                                     setCurrentModalServer(server);
                                     setIsToolsModalOpen(true);
@@ -1140,14 +1299,14 @@ export function GatewayManager() {
                 }}
               >
                 <TableHeader>
-                  <TableColumn width={250} className="whitespace-nowrap">{t('gateway.name')}</TableColumn>
-                  <TableColumn className="hidden xl:table-cell">{t('gateway.description')}</TableColumn>
-                  <TableColumn width={162} className="px-2 whitespace-nowrap">{t('gateway.routing')}</TableColumn>
-                  <TableColumn width={76} className="px-2 whitespace-nowrap">{t('gateway.tools')}</TableColumn>
+                  <TableColumn width="30%">{t('gateway.name')}</TableColumn>
+                  <TableColumn width="13%" className="hidden lg:table-cell">{t('common.type')}</TableColumn>
+                  <TableColumn width="23%" className="px-2">{t('gateway.routing')}</TableColumn>
+                  <TableColumn width="24%" className="px-2">{t('gateway.tool_enablement')}</TableColumn>
                   <TableColumn width={164} align="end" className="pl-1 whitespace-nowrap">{t('common.actions')}</TableColumn>
                 </TableHeader>
                 <TableBody>
-                  {filteredServers.map((server) => {
+                  {pagedServers.map((server) => {
                     const tableVersion =
                       server.servers?.[0]?.version || server.mcpServers?.[0]?.version;
                     const tableDescription =
@@ -1169,63 +1328,73 @@ export function GatewayManager() {
                     return (
                       <TableRow key={`${server.tenant}-${server.name}`}>
                         <TableCell className="whitespace-nowrap">
-                          <div className="flex items-center gap-3 max-w-[210px]">
-                            <div className="w-9 h-9 rounded-lg bg-default-100 border border-divider flex items-center justify-center shrink-0 text-default-600">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl border border-black/[0.04] flex items-center justify-center shrink-0 ${hasRestServer ? 'bg-lime text-lime-ink' : 'bg-lavender-soft text-lavender-ink'}`}>
                               {hasRestServer ? <Server className="w-4 h-4" /> : <Terminal className="w-4 h-4" />}
                             </div>
                             <div className="flex flex-col gap-0.5 min-w-0">
-                              <span className="text-sm font-semibold text-foreground truncate" title={server.name}>
+                              <span className="text-sm font-medium text-foreground truncate" title={server.name}>
                                 {server.name}
                               </span>
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[11px] font-medium text-default-400 uppercase shrink-0">
-                                  {hasRestServer ? 'HTTP' : 'MCP'}
-                                </span>
-                                <span className="text-default-300">·</span>
-                                <span className="text-xs text-default-400 font-mono truncate">
-                                  {server.tenant || 'default'}
-                                  {tableVersion ? ` · ${tableVersion}` : ''}
-                                </span>
-                              </div>
+                              <span className="text-xs text-default-500 truncate" title={tableDescription || ''}>
+                                {tableDescription || `${server.tenant || 'default'} ${tableVersion || ''}`}
+                              </span>
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="hidden xl:table-cell">
-                          <span className="block truncate text-sm text-default-500" title={tableDescription || ''}>
-                            {tableDescription || t('gateway.no_description')}
+                        <TableCell className="hidden lg:table-cell whitespace-nowrap">
+                          <span className={`inline-flex items-center h-6 px-2.5 rounded-full text-xs font-medium ${hasRestServer ? 'bg-lavender-soft text-lavender-ink' : 'bg-[#18181b] text-white'}`}>
+                            {hasRestServer ? 'HTTP REST' : 'MCP Proxy'}
                           </span>
                         </TableCell>
-                        <TableCell className="px-3 whitespace-nowrap">
+                        <TableCell className="px-2">
                           <button
                             type="button"
-                            className="group flex items-center gap-1 text-left"
+                            className="group flex items-center gap-2 max-w-full text-left"
                             onClick={() => {
                               setCurrentModalServer(server);
                               setIsRoutingModalOpen(true);
                             }}
                           >
-                            <span className="font-mono text-xs text-foreground group-hover:text-primary transition-colors">
+                            <span className="inline-flex items-center h-7 px-2.5 rounded-lg bg-[#f7f7f9] dark:bg-zinc-900 font-mono text-xs text-foreground group-hover:bg-lavender-soft group-hover:text-lavender-ink transition-colors truncate max-w-[160px]">
                               {server.routers?.[0]?.prefix || '—'}
                               {(server.routers?.length || 0) > 1 ? ` +${(server.routers?.length || 0) - 1}` : ''}
                             </span>
+                            {server.routers?.[0]?.server && (
+                              <span className="hidden xl:inline truncate text-xs text-default-400">
+                                {server.routers[0].server}
+                              </span>
+                            )}
                           </button>
                         </TableCell>
-                        <TableCell className="px-3 whitespace-nowrap">
+                        <TableCell className="px-2">
                           <button
                             type="button"
-                            className="group flex items-center gap-1 text-left whitespace-nowrap"
+                            className="group flex items-center gap-3 text-left w-full"
                             onClick={() => {
                               setCurrentModalServer(server);
                               setIsToolsModalOpen(true);
                             }}
                           >
-                            <span className="text-sm tabular-nums text-foreground group-hover:text-primary transition-colors">
-                              {hasRestServer
-                                ? `${totalAllowedTools} / ${totalTools}`
-                                : mcpHasWhitelist
-                                  ? `${mcpAllowedCount}`
-                                  : t('gateway.expose_all_tools')}
-                            </span>
+                            {(() => {
+                              const enabled = hasRestServer ? totalAllowedTools : mcpHasWhitelist ? mcpAllowedCount : totalTools;
+                              const total = hasRestServer ? totalTools : totalTools || enabled;
+                              const pct = total > 0 ? Math.round((enabled / total) * 100) : 100;
+                              const barColor = pct >= 80 ? 'bg-lime-strong' : pct >= 50 ? 'bg-lavender-strong' : 'bg-danger';
+                              return (
+                                <>
+                                  <span className="h-1.5 flex-1 max-w-[110px] min-w-[48px] rounded-full bg-[#efedf5] dark:bg-zinc-800 overflow-hidden">
+                                    <span className={`block h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+                                  </span>
+                                  <span className="text-xs tabular-nums text-default-600 group-hover:text-foreground whitespace-nowrap">
+                                    {enabled}/{total}
+                                  </span>
+                                  <span className="hidden sm:inline text-xs tabular-nums text-default-400 w-9 text-right">
+                                    {pct}%
+                                  </span>
+                                </>
+                              );
+                            })()}
                           </button>
                         </TableCell>
                         <TableCell>
@@ -1317,6 +1486,57 @@ export function GatewayManager() {
             )}
           </div>
         </CardBody>
+        {!isLoading && filteredServers.length > 0 && (
+          <CardFooter className="px-5 py-3.5 border-t border-black/[0.05] flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-default-500 tabular-nums">
+              {t('gateway.showing_services', {
+                from: (safePage - 1) * PAGE_SIZE + 1,
+                to: Math.min(safePage * PAGE_SIZE, filteredServers.length),
+                total: filteredServers.length,
+              })}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                isIconOnly
+                size="sm"
+                radius="full"
+                variant="light"
+                className="h-8 w-8 min-w-8 text-default-500"
+                isDisabled={safePage <= 1}
+                onPress={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label={t('common.previous')}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).slice(0, 5).map((p) => (
+                <Button
+                  key={p}
+                  isIconOnly
+                  size="sm"
+                  radius="full"
+                  variant="light"
+                  className={`h-8 w-8 min-w-8 text-xs tabular-nums ${p === safePage ? 'bg-[#18181b] text-white' : 'text-default-600'}`}
+                  onPress={() => setPage(p)}
+                  aria-current={p === safePage ? 'page' : undefined}
+                >
+                  {p}
+                </Button>
+              ))}
+              <Button
+                isIconOnly
+                size="sm"
+                radius="full"
+                variant="light"
+                className="h-8 w-8 min-w-8 text-default-500"
+                isDisabled={safePage >= totalPages}
+                onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label={t('common.next')}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </CardFooter>
+        )}
       </Card>
 
       {/* Edit Config Modal */}
@@ -1446,25 +1666,25 @@ export function GatewayManager() {
                   <Card
                     key={`${currentModalServer?.tenant}-${currentModalServer?.name}-modal-router-${router.prefix}-${idx}`}
                     shadow="none"
-                    className="border border-divider"
+                    className="rounded-2xl border border-lavender/70 bg-lavender-soft/35 dark:bg-zinc-900"
                   >
-                    <CardHeader className="flex items-center gap-2 pb-2">
-                      <Chip size="sm" variant="flat" color="primary" className="font-mono">
+                    <CardHeader className="flex items-center gap-2 px-4 pt-4 pb-2">
+                      <span className="inline-flex items-center h-7 px-3 rounded-full bg-white dark:bg-zinc-800 text-foreground font-mono text-xs font-medium shadow-sm">
                         {router.prefix}
-                      </Chip>
-                      <span className="text-xs text-default-400">→</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-lavender-ink" />
                       <Button
                         size="sm"
-                        variant="bordered"
+                        variant="flat"
                         radius="full"
-                        className="h-6 min-w-0 px-2.5 text-xs"
+                        className="h-7 min-w-0 px-3 text-xs bg-white/80 dark:bg-zinc-800 text-lavender-ink font-mono"
                         onPress={() => handleCopyToClipboard(router.server)}
                       >
                         {router.server}
                       </Button>
                     </CardHeader>
-                    <CardBody className="pt-1 space-y-2.5">
-                      <div className="text-xs font-semibold text-default-600">AllInOne / Nginx</div>
+                    <CardBody className="px-4 pb-4 pt-1 space-y-2.5">
+                      <div className="text-xs font-medium text-default-600">AllInOne / Nginx</div>
                       {renderEndpointCopyRow(
                         'SSE',
                         `${getGatewayBaseUrl()}${router.prefix}/sse`,
@@ -1494,7 +1714,7 @@ export function GatewayManager() {
                 ))}
 
                 {currentModalServer?.mcpServers && currentModalServer.mcpServers.length > 0 && (
-                  <Card shadow="none" className="border border-divider">
+                  <Card shadow="none" className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900">
                     <CardHeader className="pb-2">
                       <h3 className="text-sm font-semibold">{t('gateway.backend_config')}</h3>
                     </CardHeader>
@@ -1557,9 +1777,11 @@ export function GatewayManager() {
                 {currentModalServer?.servers && currentModalServer.servers.length > 0 && (
                   <>
                     <div className="space-y-2">
-                      <div className="text-sm font-semibold text-foreground">
-                        {t('gateway.enabled_tools')} (
-                        {(currentModalServer.servers[0].allowedTools ?? []).length})
+                      <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        {t('gateway.enabled_tools')}
+                        <span className="inline-flex items-center h-5 px-2 rounded-full bg-lime text-lime-ink text-xs font-medium tabular-nums">
+                          {(currentModalServer.servers[0].allowedTools ?? []).length}
+                        </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {(currentModalServer.servers[0].allowedTools ?? []).map((tool: string) => (
@@ -1568,7 +1790,7 @@ export function GatewayManager() {
                             size="sm"
                             variant="flat"
                             radius="full"
-                            className="h-6 min-w-0 px-2.5 font-mono text-xs bg-default-100 text-default-700 dark:bg-zinc-800 dark:text-zinc-200"
+                            className="h-6 min-w-0 px-2.5 font-mono text-xs bg-lavender-soft text-lavender-ink"
                             onPress={() => handleCopyToClipboard(tool)}
                           >
                             {tool}
@@ -1580,8 +1802,11 @@ export function GatewayManager() {
                     <Divider />
 
                     <div className="space-y-2">
-                      <div className="text-sm font-semibold text-foreground">
-                        {t('gateway.all_tools')} ({(currentModalServer.tools || []).length})
+                      <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        {t('gateway.all_tools')}
+                        <span className="inline-flex items-center h-5 px-2 rounded-full bg-[#f4f4f7] text-default-600 text-xs font-medium tabular-nums">
+                          {(currentModalServer.tools || []).length}
+                        </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {(currentModalServer.tools || []).map((tool) => {
@@ -1590,9 +1815,9 @@ export function GatewayManager() {
                             <Button
                               key={toolConfig.name}
                               size="sm"
-                              variant="bordered"
+                              variant="flat"
                               radius="full"
-                              className="h-6 min-w-0 px-2.5 text-xs border-divider"
+                              className="h-6 min-w-0 px-2.5 font-mono text-xs bg-[#f4f4f7] dark:bg-zinc-800 text-default-700 dark:text-zinc-200"
                               onPress={() => handleCopyToClipboard(toolConfig.name)}
                             >
                               {toolConfig.name}
@@ -1612,7 +1837,7 @@ export function GatewayManager() {
                         <Card
                           key={`${ms.name}-${idx}`}
                           shadow="none"
-                          className="border border-divider"
+                          className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900"
                         >
                           <CardHeader className="flex items-center gap-2 pb-2">
                             <strong className="text-sm font-semibold">{ms.name}</strong>
@@ -1639,7 +1864,7 @@ export function GatewayManager() {
                                         size="sm"
                                         variant="flat"
                                         radius="full"
-                                        className="h-6 min-w-0 px-2.5 font-mono text-xs bg-default-100 text-default-700 dark:bg-zinc-800 dark:text-zinc-200"
+                                        className="h-6 min-w-0 px-2.5 font-mono text-xs bg-lavender-soft text-lavender-ink"
                                         onPress={() => handleCopyToClipboard(toolName)}
                                       >
                                         {toolName}
@@ -1738,5 +1963,60 @@ export function GatewayManager() {
         </ModalContent>
       </Modal>
     </div>
+  );
+}
+
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec < 1024) return `${bytesPerSec.toFixed(0)} B`;
+  if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function Sparkline({
+  points,
+  stroke,
+  fill,
+  minCeiling,
+}: {
+  points: number[];
+  stroke: string;
+  fill: string;
+  minCeiling: number;
+}) {
+  const w = 100;
+  const h = 26;
+  const pad = 2;
+  const data = points.length > 0 ? points : [0];
+  const peak = Math.max(minCeiling, ...data) * 1.1;
+  const stepX = data.length > 1 ? (w - pad * 2) / (data.length - 1) : 0;
+  const coords = data.map((v, i) => {
+    const x = data.length > 1 ? pad + i * stepX : w - pad;
+    const y = h - pad - (Math.min(v, peak) / peak) * (h - pad * 2);
+    return [x, y] as const;
+  });
+  const linePoints = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const areaPoints = `${first[0].toFixed(2)},${h} ${linePoints} ${last[0].toFixed(2)},${h}`;
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
+      className="w-full h-6 rounded-md bg-white/40"
+      aria-hidden="true"
+    >
+      <polygon points={areaPoints} fill={fill} fillOpacity={0.16} />
+      <polyline
+        points={linePoints}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle cx={last[0]} cy={last[1]} r={2.2} fill={stroke} vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }

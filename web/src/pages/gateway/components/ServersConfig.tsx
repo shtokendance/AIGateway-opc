@@ -907,7 +907,7 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
                   </div>
 
                   {/* 2. 公共配置变量 (Config) */}
-                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
                         <div className="text-sm font-semibold text-foreground">
@@ -970,7 +970,7 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
                   </div>
 
                   {/* 3. 工具配置 (HTTP Tools) */}
-                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
                         <div className="text-sm font-semibold text-foreground">

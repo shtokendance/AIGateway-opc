@@ -3,7 +3,6 @@ import {
   Card,
   CardHeader,
   Checkbox,
-  Chip,
   Code,
   Input,
   Modal,
@@ -202,30 +201,33 @@ export function TenantManagement() {
     return val;
   };
 
+  const [statusFilter, setStatusFilter] = React.useState<'all' | 'active' | 'inactive'>('all');
+  const visibleTenants = tenants.filter((tn) => statusFilter === 'all' || (statusFilter === 'active' ? tn.isActive : !tn.isActive));
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">{t('tenants.title')}</h1>
-          <p className="text-[13px] text-default-500 mt-0.5">{t('tenants.subtitle')}</p>
+          <h1 className="text-[26px] leading-8 font-medium tracking-tight text-foreground">{t('tenants.title')}</h1>
+          <p className="text-[13px] text-default-500 mt-1">{t('tenants.subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
+            isIconOnly
             size="sm"
             variant="flat"
             radius="full"
-            className={PRO_BUTTON.secondary}
-            startContent={<RefreshCw className="w-3.5 h-3.5" />}
+            className="w-10 h-10 bg-white dark:bg-zinc-900 border border-black/[0.06] dark:border-white/10 text-default-700 shadow-sm"
+            aria-label={t('common.refresh')}
             onPress={fetchTenants}
           >
-            {t('common.refresh')}
+            <RefreshCw className="w-4 h-4" />
           </Button>
           <Button
             size="sm"
-            color="primary"
             radius="full"
-            className={PRO_BUTTON.primary}
+            className="h-10 px-4 bg-[#18181b] text-white font-medium shadow-sm"
             startContent={<Plus className="w-4 h-4" />}
             onPress={() => setIsCreateOpen(true)}
           >
@@ -236,12 +238,28 @@ export function TenantManagement() {
 
       {/* Tenants Card & Table */}
       <Card shadow="none" className={PRO_CARD}>
-        <CardHeader className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">{t('tenants.title')}</h2>
-            <span className="px-1.5 py-0.5 rounded-md bg-default-100 text-default-600 text-[11px] font-medium tabular-nums">
-              {tenants.length}
-            </span>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-3">
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-lg font-medium tracking-tight text-foreground">{t('tenants.title')}</h2>
+            <span className="text-sm text-default-400 tabular-nums">{visibleTenants.length}</span>
+          </div>
+          <div className="flex items-center gap-1 p-1 rounded-full bg-[#f4f4f7] dark:bg-zinc-900">
+            {([
+              { key: 'all', label: t('common.all'), count: tenants.length },
+              { key: 'active', label: t('tenants.status_enabled'), count: tenants.filter((tn) => tn.isActive).length },
+              { key: 'inactive', label: t('tenants.status_disabled'), count: tenants.filter((tn) => !tn.isActive).length },
+            ] as const).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setStatusFilter(opt.key)}
+                className={`h-7 px-3 rounded-full text-xs font-medium transition-colors ${
+                  statusFilter === opt.key ? 'bg-white dark:bg-zinc-800 text-foreground shadow-sm' : 'text-default-500 hover:text-foreground'
+                }`}
+              >
+                {opt.label} <span className="tabular-nums opacity-70">{opt.count}</span>
+              </button>
+            ))}
           </div>
         </CardHeader>
         {loading ? (
@@ -267,21 +285,21 @@ export function TenantManagement() {
             <TableColumn width={92}>{t('tenants.name')}</TableColumn>
             <TableColumn width={104}>{t('tenants.prefix')}</TableColumn>
             <TableColumn>{t('tenants.description')}</TableColumn>
-            <TableColumn width={96}>{t('tenants.jwt_auth')}</TableColumn>
-            <TableColumn width={88}>{t('tenants.status')}</TableColumn>
-            <TableColumn width={132}>{t('tenants.created_at')}</TableColumn>
-            <TableColumn width={136} align="end">{t('tenants.actions')}</TableColumn>
+            <TableColumn width={100}>{t('tenants.jwt_auth')}</TableColumn>
+            <TableColumn width={104}>{t('tenants.status')}</TableColumn>
+            <TableColumn width={118}>{t('tenants.created_at')}</TableColumn>
+            <TableColumn width={164} align="end">{t('tenants.actions')}</TableColumn>
           </TableHeader>
           <TableBody>
-            {tenants.map((tenant) => (
+            {visibleTenants.map((tenant) => (
               <TableRow key={tenant.id}>
                 <TableCell>
-                  <span className="block truncate text-[13px] font-semibold text-foreground" title={tenant.name}>
+                  <span className="block truncate text-sm font-medium text-foreground" title={tenant.name}>
                     {tenant.name}
                   </span>
                 </TableCell>
                 <TableCell>
-                  <Code size="sm" className="max-w-full truncate text-[11px]">{tenant.prefix}</Code>
+                  <Code size="sm" className="max-w-full truncate text-[11px] bg-lavender-soft text-lavender-ink">{tenant.prefix}</Code>
                 </TableCell>
                 <TableCell>
                   {tenant.description ? (
@@ -294,13 +312,9 @@ export function TenantManagement() {
                 </TableCell>
                 <TableCell>
                   <div className="inline-flex items-center gap-1.5">
-                    <Chip
-                      size="sm"
-                      variant="dot"
-                      color={tenant.hasJwtSecret ? 'success' : 'default'}
-                    >
+                    <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${tenant.hasJwtSecret ? 'bg-lavender-soft text-lavender-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
                       {tenant.hasJwtSecret ? t('tenants.jwt_enabled') : t('tenants.jwt_disabled')}
-                    </Chip>
+                    </span>
                     {tenant.hasJwtSecret && tenant.jwtSecretKey && (
                       <Tooltip content={t('tenants.jwt_secret_copy')}>
                         <Button
@@ -321,9 +335,10 @@ export function TenantManagement() {
                   </div>
                 </TableCell>
                 <TableCell>
-                  <Chip size="sm" variant="dot" color={tenant.isActive ? 'success' : 'danger'}>
+                  <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${tenant.isActive ? 'bg-lime text-lime-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${tenant.isActive ? 'bg-lime-ink' : 'bg-default-400'}`} />
                     {tenant.isActive ? t('tenants.status_enabled') : t('tenants.status_disabled')}
-                  </Chip>
+                  </span>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-default-500">
                   {new Date(tenant.createdAt).toLocaleDateString()}

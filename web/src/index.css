@@ -1,3 +1,11 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: reference-pastel (medspa) · redesign: full
+ * paper: #f6f6f8 · accent: #18181b · display: system-ui · body: system-ui
+ * nav: floating rounded shell + white rounded sidebar · signature: gateway service governance table with enablement bars · states: loading, empty, error, full
+ * axes: light/grotesk-sans/neutral · posture: committed · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: pastel card text contrast, darkened lime/lavender inks to >=4.5:1 */
+@import "./styles/tokens.css";
+@import "./styles/base.css" layer(base);
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -53,6 +61,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.pastel-card {
+  border-radius: var(--radius-card);
+  border: 1px solid rgba(24, 24, 27, 0.04);
+  box-shadow: var(--shadow-card);
+}
+
+.app-shell {
+  background-color: var(--color-paper);
+  border-radius: var(--radius-shell);
+  box-shadow: var(--shadow-shell);
+}
+
+.sidebar-panel {
+  background-color: var(--color-paper-2);
+  border-radius: 22px;
+  border: 1px solid rgba(24, 24, 27, 0.04);
+}
+
 code,
 pre,
 .font-mono {
@@ -89,7 +115,7 @@ h3,
 
 .service-card-expanded-head {
   background-color: rgba(244, 244, 245, 0.85);
-  box-shadow: inset 2px 0 0 #006fee;
+  box-shadow: inset 2px 0 0 #8b6ff0;
   border-bottom: 1px solid rgba(9, 9, 11, 0.08);
   transition: background-color 0.15s ease;
 }
@@ -100,7 +126,7 @@ h3,
 
 :root.dark .service-card-expanded-head {
   background-color: rgba(39, 39, 42, 0.75);
-  box-shadow: inset 2px 0 0 #338ef7;
+  box-shadow: inset 2px 0 0 #a78bfa;
   border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 

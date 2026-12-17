@@ -191,4 +191,8 @@ impl ConfigStore for ApiStore {
     ) -> BoxFuture<'_, Result<MCPConfig, StoreError>> {
         Box::pin(async { Err(StoreError::Internal("api store is read-only".into())) })
     }
+
+    fn clear_history(&self, _tenant: &str, _name: &str) -> BoxFuture<'_, Result<u64, StoreError>> {
+        Box::pin(async { Err(StoreError::Internal("api store is read-only".into())) })
+    }
 }

@@ -52,6 +52,9 @@ pub trait ConfigStore: Send + Sync {
         version: i32,
         actor: &str,
     ) -> BoxFuture<'_, Result<MCPConfig, StoreError>>;
+    /// Deletes non-active historical versions for a config, keeping the active version.
+    /// Returns the number of history records removed.
+    fn clear_history(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<u64, StoreError>>;
 }
 
 #[derive(Default)]
@@ -319,6 +322,24 @@ impl ConfigStore for MemoryStore {
             guard.active.insert(key.clone(), target.clone());
             push_version(&mut guard.versions, key, target.clone(), "Revert", &actor);
             Ok(target)
+        })
+    }
+
+    fn clear_history(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<u64, StoreError>> {
+        let key = (tenant_or_default(tenant), name.to_string());
+        Box::pin(async move {
+            let mut guard = self.inner.write().await;
+            let Some(list) = guard.versions.get_mut(&key) else {
+                return Ok(0);
+            };
+            let before = list.len();
+            let has_active = list.iter().any(|v| v.is_active);
+            if has_active {
+                list.retain(|v| v.is_active);
+            } else if let Some(max_ver) = list.iter().map(|v| v.version).max() {
+                list.retain(|v| v.version == max_ver);
+            }
+            Ok((before - list.len()) as u64)
         })
     }
 }
@@ -612,6 +633,16 @@ impl ConfigStore for DiskStore {
             self.record_file_stat(&path).await;
             self.persist_versions(&tenant, &name).await?;
             Ok(cfg)
+        })
+    }
+
+    fn clear_history(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<u64, StoreError>> {
+        let tenant = tenant_or_default(tenant);
+        let name = name.to_string();
+        Box::pin(async move {
+            let removed = self.mem.clear_history(&tenant, &name).await?;
+            self.persist_versions(&tenant, &name).await?;
+            Ok(removed)
         })
     }
 }

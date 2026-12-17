@@ -85,7 +85,7 @@ export function PromptsConfig({ parsedConfig, updateConfig }: PromptsConfigProps
             key={promptIdx}
             title={prompt.name || t('gateway.prompt') || 'Prompt'}
             subtitle={prompt.description}
-            classNames={{ base: 'rounded-xl border border-divider shadow-none' }}
+            classNames={{ base: 'rounded-2xl border border-black/[0.05] shadow-none bg-white dark:bg-zinc-900' }}
             startContent={<MessageSquare className="w-4 h-4 text-default-500" />}
           >
             <div className="p-1 flex flex-col gap-4">
@@ -317,7 +317,7 @@ export function PromptsConfig({ parsedConfig, updateConfig }: PromptsConfigProps
         <Button
           color="primary"
           radius="full"
-          className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 font-medium shadow-sm shadow-black/10"
           startContent={<Plus className="w-4 h-4" />}
           onPress={addPrompt}
         >

@@ -179,33 +179,35 @@ export function LoginPage() {
     : window.RUNTIME_CONFIG?.logo || '/logo.png';
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 bg-background text-foreground overflow-hidden">
-      {/* Subtle Cobalt Ambient Halo */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-      >
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-primary/[0.06] dark:bg-primary/[0.10] blur-3xl" />
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-canvas dark:bg-black text-foreground overflow-hidden">
+      {/* Soft pastel decorative circles (reference medspa logo motif) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-lavender opacity-70 blur-2xl" />
+        <div className="absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-lime opacity-70 blur-2xl" />
       </div>
 
       <Card
         shadow="none"
         radius="lg"
-        className="relative z-10 w-full max-w-[420px] dashboard-card rounded-xl p-2"
+        className="relative z-10 w-full max-w-[420px] bg-white dark:bg-zinc-900 rounded-[28px] border border-black/[0.05] shadow-[0_16px_48px_rgba(24,24,27,0.08)] p-2"
       >
-        <CardHeader className="flex flex-col items-start gap-2 px-5 pt-5 pb-2">
+        <CardHeader className="flex flex-col items-start gap-2 px-6 pt-6 pb-2">
           <div className="flex items-center gap-3">
-            <img src={appLogo} alt={appTitle} className="w-10 h-10 object-contain" />
+            <div className="relative w-10 h-10 shrink-0">
+              <span className="absolute left-0 top-1 w-7 h-7 rounded-full bg-lavender-strong/80" />
+              <span className="absolute right-0 bottom-1 w-7 h-7 rounded-full bg-lime-strong/90 mix-blend-multiply" />
+              <img src={appLogo} alt={appTitle} className="absolute inset-0 w-10 h-10 object-contain" />
+            </div>
             <div className="leading-tight">
-              <h1 id="login-title" className="text-lg font-bold tracking-tight text-foreground">
+              <h1 id="login-title" className="text-xl font-medium tracking-tight text-foreground">
                 {appTitle}
               </h1>
-              <div className="text-xs font-medium tracking-wide text-default-400 mt-0.5">
+              <div className="text-xs font-medium tracking-wide text-default-600 mt-0.5">
                 tokendance
               </div>
             </div>
           </div>
-          <p className="text-sm text-default-500 mt-1">{t('auth.login_to_continue')}</p>
+          <p className="text-sm text-default-500 mt-2">{t('auth.login_to_continue')}</p>
         </CardHeader>
 
         <CardBody className="px-5 py-3">
@@ -221,7 +223,9 @@ export function LoginPage() {
             )}
 
             <Input
-              variant="bordered"
+              variant="flat"
+              radius="lg"
+              classNames={{ inputWrapper: 'border-medium bg-white border-[#8e8e96] shadow-none data-[hover=true]:bg-[#ececf1] group-data-[focus=true]:border-lavender-strong' }}
               labelPlacement="outside"
               isRequired
               autoComplete="username"
@@ -233,7 +237,9 @@ export function LoginPage() {
             />
 
             <Input
-              variant="bordered"
+              variant="flat"
+              radius="lg"
+              classNames={{ inputWrapper: 'border-medium bg-white border-[#8e8e96] shadow-none data-[hover=true]:bg-[#ececf1] group-data-[focus=true]:border-lavender-strong' }}
               labelPlacement="outside"
               isRequired
               type={showPassword ? 'text' : 'password'}
@@ -261,7 +267,7 @@ export function LoginPage() {
               radius="full"
               fullWidth
               isLoading={loading}
-              className="mt-1 h-10 font-medium shadow-sm shadow-primary/20"
+              className="mt-1 h-10 bg-[#18181b] text-white font-medium shadow-sm"
             >
               {t('auth.login')}
             </Button>

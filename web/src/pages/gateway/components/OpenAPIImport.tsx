@@ -296,15 +296,15 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
           </div>
           <Dropdown isDisabled={loadingTenants || tenants.length === 0 || isImporting} className="w-full">
             <DropdownTrigger>
-              <Button variant="bordered" className="w-full justify-start" size="lg">
+              <Button variant="flat" radius="lg" className="w-full justify-start h-11 bg-[#f4f4f7] dark:bg-zinc-900 border border-black/[0.05]" size="lg">
                 {loadingTenants ? (
                   <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-lavender-strong border-t-transparent rounded-full animate-spin" />
                     {t('common.loading', 'Loading...')}
                   </div>
                 ) : selectedTenant ? (
                   <div className="flex items-center gap-2">
-                    <LocalIcon icon="lucide:check-circle" className="text-success" />
+                    <LocalIcon icon="lucide:check-circle" className="text-lime-ink" />
                     {tenants.find((item) => item.name === selectedTenant)?.name}
                   </div>
                 ) : (
@@ -324,7 +324,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
               {tenants.map((tenant) => (
                 <DropdownItem key={tenant.name}>
                   <div className="flex items-center gap-2">
-                    <LocalIcon icon="lucide:building" className="text-primary" />
+                    <LocalIcon icon="lucide:building" className="text-lavender-ink" />
                     <span>{tenant.name}</span>
                     <span className="text-xs text-default-400">({tenant.prefix})</span>
                   </div>
@@ -343,6 +343,9 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
             value={prefix}
             onChange={(e) => setPrefix(e.target.value)}
             isDisabled={isImporting}
+            variant="bordered"
+            radius="lg"
+            classNames={{ inputWrapper: 'h-11 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none' }}
             placeholder={
               preview?.suggestedPrefix || t('gateway.prefix_placeholder', 'Enter prefix (optional)')
             }
@@ -368,36 +371,36 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
 
           <div
             {...getRootProps()}
-            className={`relative flex flex-col items-center justify-center p-8 border border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
+            className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
               isDragActive
-                ? 'bg-primary/5 border-primary'
-                : 'bg-default-50/50 border-divider hover:border-default-400 hover:bg-default-100/50'
+                ? 'bg-lavender-soft border-lavender-strong'
+                : 'bg-lavender-soft/25 border-lavender-strong/40 hover:border-lavender-strong hover:bg-lavender-soft/50'
             }`}
           >
             <div
-              className={`p-3.5 rounded-full mb-4 transition-colors border border-divider ${
-                isDragActive ? 'bg-primary/10 text-primary' : 'bg-default-100 text-default-500'
+              className={`p-3.5 rounded-full mb-4 transition-colors ${
+                isDragActive ? 'bg-white text-lavender-ink shadow-sm' : 'bg-lavender-soft text-lavender-ink'
               }`}
             >
               {isParsing ? (
-                <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 border-3 border-lavender-strong border-t-transparent rounded-full animate-spin" />
               ) : (
                 <LocalIcon
                   icon={isDragActive ? 'lucide:download' : 'lucide:upload-cloud'}
                   className={`text-3xl transition-colors ${
-                    isDragActive ? 'text-primary' : 'text-primary/70'
+                    isDragActive ? 'text-lavender-ink' : 'text-lavender-ink/70'
                   }`}
                 />
               )}
             </div>
 
             {isParsing ? (
-              <p className="text-base font-medium text-primary">
+              <p className="text-base font-medium text-lavender-ink">
                 {t('gateway.parsing_openapi', 'Parsing OpenAPI file...')}
               </p>
             ) : isDragActive ? (
               <div className="text-center">
-                <p className="text-lg font-medium text-primary mb-2">
+                <p className="text-lg font-medium text-lavender-ink mb-2">
                   {t('gateway.drop_file_here', 'Drop the file here')}
                 </p>
                 <p className="text-sm text-default-500">
@@ -415,7 +418,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
                 <Button
                   color="primary"
                   radius="full"
-                  className="h-9 px-4 font-medium shadow-sm shadow-primary/20"
+                  className="h-9 px-4 font-medium shadow-sm shadow-black/10"
                   onPress={() => open()}
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -542,7 +545,7 @@ const OpenAPIImport: React.FC<OpenAPIImportProps> = ({
         <Button
           color="primary"
           radius="full"
-          className="h-9 px-4 rounded-full font-medium shadow-sm shadow-primary/20"
+          className="h-9 px-4 rounded-full font-medium shadow-sm shadow-black/10"
           isDisabled={!canSubmit}
           isLoading={isImporting}
           startContent={!isImporting ? <LocalIcon icon="lucide:check" /> : undefined}

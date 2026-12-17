@@ -3,6 +3,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -15,6 +16,24 @@ use tokio::sync::{RwLock, broadcast, watch};
 use uuid::Uuid;
 
 pub type SessionFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Default idle TTL for local in-memory sessions (5 minutes), overridable via env.
+const DEFAULT_LOCAL_SESSION_IDLE_TTL_SECS: u64 = 300;
+
+fn local_session_idle_ttl_secs() -> u64 {
+    std::env::var("MCP_SESSION_IDLE_TTL_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_LOCAL_SESSION_IDLE_TTL_SECS)
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SseEvent {
@@ -474,12 +493,22 @@ pub struct SessionHandle {
     closed_tx: Option<watch::Sender<bool>>,
     history: Arc<RwLock<VecDeque<SseEvent>>>,
     next_id: Arc<AtomicU64>,
+    last_active: Arc<AtomicU64>,
     node_id: String,
     cluster: Option<Arc<dyn ClusterSessionBackend>>,
 }
 
 impl SessionHandle {
+    fn touch(&self) {
+        self.last_active.store(now_unix_secs(), Ordering::Relaxed);
+    }
+
+    fn is_idle_expired(&self, ttl_secs: u64) -> bool {
+        now_unix_secs().saturating_sub(self.last_active.load(Ordering::Relaxed)) > ttl_secs
+    }
+
     async fn push_local_event(&self, event: String, data: String) -> u64 {
+        self.touch();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let ev = SseEvent { id, event, data };
         {
@@ -567,9 +596,11 @@ impl Default for SessionStore {
 
 impl SessionStore {
     pub fn new() -> Self {
+        let sessions: Arc<RwLock<HashMap<String, SessionHandle>>> = Arc::new(RwLock::new(HashMap::new()));
+        spawn_idle_reaper(sessions.clone());
         Self {
             node_id: Uuid::new_v4().to_string(),
-            sessions: Arc::new(RwLock::new(HashMap::new())),
+            sessions,
             cluster: None,
         }
     }
@@ -610,6 +641,7 @@ impl SessionStore {
             }
         });
 
+        spawn_idle_reaper(sessions.clone());
         Self {
             node_id,
             sessions,
@@ -687,6 +719,7 @@ impl SessionStore {
             closed_tx: Some(closed_tx),
             history: Arc::new(RwLock::new(VecDeque::with_capacity(32))),
             next_id: Arc::new(AtomicU64::new(0)),
+            last_active: Arc::new(AtomicU64::new(now_unix_secs())),
             node_id: self.node_id.clone(),
             cluster: self.cluster.clone(),
         };
@@ -710,6 +743,7 @@ impl SessionStore {
 
     pub async fn get(&self, id: &str) -> Option<SessionHandle> {
         if let Some(local) = self.sessions.read().await.get(id).cloned() {
+            local.touch();
             return Some(local);
         }
         if let Some(cluster) = &self.cluster
@@ -725,6 +759,7 @@ impl SessionStore {
                 closed_tx: None,
                 history: Arc::new(RwLock::new(VecDeque::new())),
                 next_id: Arc::new(AtomicU64::new(0)),
+                last_active: Arc::new(AtomicU64::new(now_unix_secs())),
                 node_id: self.node_id.clone(),
                 cluster: Some(cluster.clone()),
             });
@@ -753,4 +788,35 @@ impl SessionStore {
         }
         removed_local || removed_cluster
     }
+}
+
+fn spawn_idle_reaper(sessions: Arc<RwLock<HashMap<String, SessionHandle>>>) {
+    let ttl_secs = local_session_idle_ttl_secs();
+    let check_interval = Duration::from_secs((ttl_secs / 6).clamp(5, 60));
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(check_interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            let expired: Vec<(String, SessionHandle)> = {
+                let mut map = sessions.write().await;
+                let expired_ids: Vec<String> = map
+                    .iter()
+                    .filter(|(_, h)| h.is_idle_expired(ttl_secs))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                expired_ids
+                    .into_iter()
+                    .filter_map(|id| map.remove(&id).map(|h| (id, h)))
+                    .collect()
+            };
+            let count = expired.len();
+            for (_, handle) in expired {
+                handle.close_local();
+            }
+            if count > 0 {
+                tracing::debug!(count, ttl_secs, "reaped idle local MCP sessions");
+            }
+        }
+    });
 }

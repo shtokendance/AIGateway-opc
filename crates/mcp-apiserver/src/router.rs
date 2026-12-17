@@ -90,6 +90,7 @@ pub fn apiserver_router(state: ApiState) -> Router {
         .route("/auth/change-password", post(change_password))
         .route("/auth/user", get(get_current_user))
         .route("/auth/user/info", get(get_user_info))
+        .route("/system/stats", get(crate::system_stats::get_system_stats))
         .nest("/auth/users", admin_users)
         .route("/auth/users/{username}", get(get_user).delete(delete_user))
         .route(
@@ -105,6 +106,10 @@ pub fn apiserver_router(state: ApiState) -> Router {
         .route("/mcp/configs/sync", post(sync_configs))
         .route("/mcp/configs/names", get(list_config_names))
         .route("/mcp/configs/versions", get(list_config_versions))
+        .route(
+            "/mcp/configs/{tenant}/{name}/versions",
+            delete(clear_config_history),
+        )
         .route(
             "/mcp/configs/{tenant}/{name}/versions/{version}/active",
             post(activate_config_version),
@@ -1152,6 +1157,26 @@ async fn list_config_names(
 
 fn default_tenant() -> String {
     "default".into()
+}
+
+async fn clear_config_history(
+    State(st): State<ApiState>,
+    Extension(claims): Extension<JwtClaims>,
+    headers: HeaderMap,
+    Path((tenant, name)): Path<(String, String)>,
+) -> Response {
+    let lang = Lang::from_headers(&headers);
+    if let Err((status, msg)) = check_tenant_permission(&st, &claims, &tenant, None, lang).await {
+        return (status, Json(json!({ "error": msg }))).into_response();
+    }
+    match st.store.clear_history(&tenant, &name).await {
+        Ok(deleted) => Json(json!({ "data": { "deleted": deleted } })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn list_config_versions(

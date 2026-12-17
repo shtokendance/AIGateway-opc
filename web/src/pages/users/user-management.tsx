@@ -4,7 +4,6 @@ import {
   Card,
   CardHeader,
   Checkbox,
-  Chip,
   Input,
   Modal,
   ModalBody,
@@ -22,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from '@heroui/react';
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -169,31 +168,37 @@ export function UserManagement() {
   };
 
   const activeTenants = tenants.filter((tn) => tn.isActive);
+  const [roleFilter, setRoleFilter] = React.useState<'all' | 'admin' | 'normal'>('all');
+  const [userQuery, setUserQuery] = React.useState('');
+  const visibleUsers = users.filter((u) =>
+    (roleFilter === 'all' || u.role === roleFilter) &&
+    (!userQuery.trim() || u.username.toLowerCase().includes(userQuery.trim().toLowerCase())),
+  );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">{t('users.title')}</h1>
-          <p className="text-[13px] text-default-500 mt-0.5">{t('users.subtitle')}</p>
+          <h1 className="text-[26px] leading-8 font-medium tracking-tight text-foreground">{t('users.title')}</h1>
+          <p className="text-[13px] text-default-500 mt-1">{t('users.subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
+            isIconOnly
             size="sm"
             variant="flat"
             radius="full"
-            className={PRO_BUTTON.secondary}
-            startContent={<RefreshCw className="w-3.5 h-3.5" />}
+            className="w-10 h-10 bg-white dark:bg-zinc-900 border border-black/[0.06] dark:border-white/10 text-default-700 shadow-sm"
+            aria-label={t('common.refresh')}
             onPress={fetchUsers}
           >
-            {t('common.refresh')}
+            <RefreshCw className="w-4 h-4" />
           </Button>
           <Button
             size="sm"
-            color="primary"
             radius="full"
-            className={PRO_BUTTON.primary}
+            className="h-10 px-4 bg-[#18181b] text-white font-medium shadow-sm"
             startContent={<Plus className="w-4 h-4" />}
             onPress={() => setIsCreateOpen(true)}
           >
@@ -204,12 +209,47 @@ export function UserManagement() {
 
       {/* Users Card & Table */}
       <Card shadow="none" className={PRO_CARD}>
-        <CardHeader className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">{t('users.title')}</h2>
-            <span className="px-1.5 py-0.5 rounded-md bg-default-100 text-default-600 text-[11px] font-medium tabular-nums">
-              {users.length}
-            </span>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-3">
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-lg font-medium tracking-tight text-foreground">{t('users.title')}</h2>
+            <span className="text-sm text-default-400 tabular-nums">{visibleUsers.length}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-[#f4f4f7] dark:bg-zinc-900">
+              {([
+                { key: 'all', label: t('common.all'), count: users.length },
+                { key: 'admin', label: t('users.role_admin'), count: users.filter((u) => u.role === 'admin').length },
+                { key: 'normal', label: t('users.role_normal'), count: users.filter((u) => u.role === 'normal').length },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setRoleFilter(opt.key)}
+                  className={`h-7 px-3 rounded-full text-xs font-medium transition-colors ${
+                    roleFilter === opt.key ? 'bg-white dark:bg-zinc-800 text-foreground shadow-sm' : 'text-default-500 hover:text-foreground'
+                  }`}
+                >
+                  {opt.label} <span className="tabular-nums opacity-70">{opt.count}</span>
+                </button>
+              ))}
+            </div>
+            <Input
+              size="sm"
+              variant="bordered"
+              radius="full"
+              isClearable
+              aria-label={t('common.search')}
+              placeholder={t('users.username')}
+              value={userQuery}
+              onValueChange={setUserQuery}
+              onClear={() => setUserQuery('')}
+              className="w-40"
+              classNames={{
+                inputWrapper: 'h-9 min-h-9 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none',
+                input: 'text-[13px]',
+              }}
+              startContent={<Search className="w-3.5 h-3.5 text-default-400" />}
+            />
           </div>
         </CardHeader>
         {loading ? (
@@ -239,7 +279,7 @@ export function UserManagement() {
             <TableColumn width={170} align="end">{t('users.actions')}</TableColumn>
           </TableHeader>
           <TableBody>
-            {users.map((user) => (
+            {visibleUsers.map((user) => (
               <TableRow key={user.id}>
                 <TableCell>
                   <div className="flex items-center gap-2.5">
@@ -247,25 +287,22 @@ export function UserManagement() {
                       size="sm"
                       name={user.username.charAt(0).toUpperCase()}
                       classNames={{
-                        base: 'bg-default-200/80 dark:bg-zinc-800 text-foreground font-semibold shrink-0',
+                        base: 'bg-lavender-soft text-lavender-ink font-medium shrink-0',
                       }}
                     />
-                    <span className="text-[13px] font-semibold text-foreground truncate">{user.username}</span>
+                    <span className="text-sm font-medium text-foreground truncate">{user.username}</span>
                   </div>
                 </TableCell>
                 <TableCell>
-                  <Chip size="sm" variant="flat" className="font-medium">
+                  <span className={`inline-flex items-center h-6 px-2.5 rounded-full text-xs font-medium ${user.role === 'admin' ? 'bg-[#18181b] text-white' : 'bg-lavender-soft text-lavender-ink'}`}>
                     {user.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
-                  </Chip>
+                  </span>
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    size="sm"
-                    variant="dot"
-                    color={user.isActive ? 'success' : 'danger'}
-                  >
+                  <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium ${user.isActive ? 'bg-lime text-lime-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${user.isActive ? 'bg-lime-ink' : 'bg-default-400'}`} />
                     {user.isActive ? t('users.status_enabled') : t('users.status_disabled')}
-                  </Chip>
+                  </span>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-sm text-default-500">
                   {new Date(user.createdAt).toLocaleString()}
@@ -372,7 +409,7 @@ export function UserManagement() {
                     <div className="text-sm font-medium text-foreground">
                       {t('users.select_tenants')}
                     </div>
-                    <div className="max-h-44 overflow-y-auto rounded-medium border border-divider bg-content2/30 p-3 flex flex-wrap gap-3">
+                    <div className="max-h-44 overflow-y-auto rounded-xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-3 flex flex-wrap gap-3">
                       {activeTenants.map((tn) => (
                         <Checkbox
                           key={tn.id}
@@ -486,7 +523,7 @@ export function UserManagement() {
                     <div className="text-sm font-medium text-foreground">
                       {t('users.select_tenants')}
                     </div>
-                    <div className="max-h-44 overflow-y-auto rounded-medium border border-divider bg-content2/30 p-3 flex flex-wrap gap-3">
+                    <div className="max-h-44 overflow-y-auto rounded-xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-3 flex flex-wrap gap-3">
                       {activeTenants.map((tn) => (
                         <Checkbox
                           key={tn.id}

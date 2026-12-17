@@ -888,7 +888,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                         <div className="text-xs font-medium text-default-600">
                           {t('gateway.upstream_instructions_preview', '探测到的上游使用说明参考')}
                         </div>
-                        <div className="p-3 rounded-medium border border-divider bg-content2/40 text-xs text-default-600 whitespace-pre-wrap">
+                        <div className="p-3.5 rounded-xl border border-black/[0.05] bg-white dark:bg-zinc-800 text-xs text-default-600 whitespace-pre-wrap">
                           {probe.result.upstreamInstructions}
                         </div>
                       </div>
@@ -896,7 +896,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                   </div>
 
                   {/* 2. 连接与上游代理 */}
-                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
                     <div className="text-sm font-semibold text-foreground">
                       {isStdio
                         ? t('gateway.stdio_command_and_env', '启动命令与环境变量')
@@ -1136,7 +1136,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                   </div>
 
                   {/* 3. 公共变量 (Config) */}
-                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
                         <div className="text-sm font-semibold text-foreground">
@@ -1201,7 +1201,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                   </div>
 
                   {/* 4. 工具治理 (Allowed Tools & Tool Overrides) */}
-                  <div className="rounded-xl border border-divider bg-default-50 dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
                         <div className="text-sm font-semibold text-foreground">

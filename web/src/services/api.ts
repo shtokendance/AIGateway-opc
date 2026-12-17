@@ -8,6 +8,29 @@ import type { MCPConfigVersionListResponse, MCPServerProbeResult } from '../type
 import {handleApiError} from '../utils/error-handler';
 import {toast} from '../utils/toast';
 
+export interface SystemStats {
+  pid: number;
+  cpuPercent: number;
+  memoryBytes: number;
+  memoryMb: number;
+  systemTotalMemoryBytes: number;
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+  uptimeSecs: number;
+}
+
+export const clearConfigHistory = async (tenant: string, name: string): Promise<{ deleted: number }> => {
+  const response = await api.delete(
+    `/mcp/configs/${encodeURIComponent(tenant)}/${encodeURIComponent(name)}/versions`,
+  );
+  return response.data.data;
+};
+
+export const getSystemStats = async (): Promise<SystemStats> => {
+  const response = await api.get('/system/stats');
+  return response.data.data;
+};
+
 
 // Create an axios instance with default config
 const api = axios.create({

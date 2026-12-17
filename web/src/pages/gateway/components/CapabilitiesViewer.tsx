@@ -197,8 +197,8 @@ const CapabilityDetailModal: React.FC<CapabilityDetailModalProps> = ({
                 <LocalIcon icon="lucide:file-text" className="text-sm" />
                 {t('common.description')}
               </h4>
-              <div className="bg-default-50 p-3 rounded-lg">
-                <p className="text-sm text-default-700">{tool.description}</p>
+              <div className="bg-lavender-soft/60 p-3.5 rounded-xl">
+                <p className="text-sm text-foreground">{tool.description}</p>
               </div>
             </div>
           )}
@@ -214,12 +214,12 @@ const CapabilityDetailModal: React.FC<CapabilityDetailModalProps> = ({
           <div className="space-y-4">
             {/* 参数统计 */}
             <div className="flex gap-2">
-              <Chip variant="flat" color="secondary" size="sm">
+              <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-lavender-soft text-lavender-ink text-xs font-medium">
                 {hasProperties ? Object.keys(tool.inputSchema.properties!).length : 0} 个参数
-              </Chip>
-              <Chip variant="flat" color="default" size="sm">
+              </span>
+              <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#f4f4f7] text-default-600 text-xs font-medium">
                 {tool.inputSchema?.type || 'object'} 类型
-              </Chip>
+              </span>
             </div>
 
             {/* 参数详情 */}
@@ -228,16 +228,16 @@ const CapabilityDetailModal: React.FC<CapabilityDetailModalProps> = ({
                 {Object.entries(tool.inputSchema.properties!).map(([key, prop]) => {
                   const propSchema = prop as Record<string, unknown>;
                   return (
-                  <div key={key} className="border border-default-200 rounded-lg p-3">
+                  <div key={key} className="border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 rounded-xl p-3.5">
                     <div className="flex items-center gap-2 mb-2">
-                      <Code color="primary" size="sm">{key}</Code>
+                      <span className="inline-flex items-center h-6 px-2.5 rounded-md bg-lavender-soft text-lavender-ink font-mono text-xs font-medium">{key}</span>
                       {Boolean(propSchema.type) && (
-                        <Chip variant="flat" color="secondary" size="sm">{String(propSchema.type)}</Chip>
+                        <span className="inline-flex items-center h-5 px-2 rounded-full bg-white dark:bg-zinc-800 text-default-600 text-[11px] font-mono">{String(propSchema.type)}</span>
                       )}
                       {(tool.inputSchema.required as string[])?.includes?.(key) && (
-                        <Chip variant="flat" color="danger" size="sm">
+                        <span className="inline-flex items-center h-5 px-2 rounded-full bg-peach text-peach-ink text-[11px] font-medium">
                           {t('common.required')}
-                        </Chip>
+                        </span>
                       )}
                     </div>
                     {Boolean(propSchema.description) && (
@@ -565,7 +565,7 @@ const CapabilityDetailModal: React.FC<CapabilityDetailModalProps> = ({
         <ModalHeader className={`${PRO_MODAL_CLASSNAMES.header} flex-col gap-1`}>
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2 rounded-lg bg-default-100 text-default-600 border border-divider shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-lavender-soft text-lavender-ink flex items-center justify-center shrink-0">
                 <LocalIcon
                   icon={getCapabilityIcon(type)}
                   className="text-lg"
@@ -864,7 +864,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
         <CardBody className="flex flex-row items-start gap-3 p-4">
 
           <div className="flex-shrink-0">
-            <div className="w-9 h-9 rounded-lg bg-default-100 border border-divider flex items-center justify-center text-default-600">
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${type === 'tools' ? 'bg-lavender-soft text-lavender-ink' : type === 'prompts' ? 'bg-lime text-lime-ink' : type === 'resources' ? 'bg-peach text-peach-ink' : 'bg-[#f4f4f7] text-default-600'}`}>
               <LocalIcon
                 icon={getCapabilityIcon(type)}
                 className="text-base"
@@ -1142,9 +1142,9 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
   return (
     <div className={`space-y-4 ${className}`}>
       {state.data?.instructions && (
-        <Card shadow="none" className={`${PRO_CARD} p-4`}>
-          <div className="flex items-center gap-2 mb-1.5 text-sm font-semibold">
-            <LocalIcon icon="mdi:book-open-page-variant" className="text-default-500" />
+        <Card shadow="none" className="pastel-card bg-lavender-soft border-0 p-4">
+          <div className="flex items-center gap-2 mb-1.5 text-sm font-semibold text-lavender-ink">
+            <LocalIcon icon="mdi:book-open-page-variant" className="text-lavender-ink" />
             <span>{t('capabilities.instructions', '使用说明 (Instructions)')}</span>
           </div>
           <p className="text-sm text-default-700 whitespace-pre-wrap">{state.data.instructions}</p>
@@ -1161,7 +1161,7 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
             value={state.searchTerm}
             onValueChange={handleSearch}
             className="flex-grow"
-            classNames={{ inputWrapper: 'bg-content1 border-divider shadow-none' }}
+            classNames={{ inputWrapper: 'bg-white border-medium border-[#8e8e96] shadow-none' }}
             isClearable
           />
           <div className="flex gap-2">

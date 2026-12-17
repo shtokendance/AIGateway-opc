@@ -17,11 +17,10 @@ import {
   TableColumn,
   TableHeader,
   TableRow,
-  Tooltip,
 } from '@heroui/react';
 import dayjs from 'dayjs';
 import yaml from 'js-yaml';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactDiffViewer from 'react-diff-viewer-continued';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +28,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { useTheme } from '@/hooks/useTheme';
 import {
+  clearConfigHistory,
   getMCPConfigNames,
   getMCPConfigVersions,
   getTenants,
@@ -37,6 +37,7 @@ import {
 import type { MCPConfigVersion } from '@/types/mcp';
 import { Tenant } from '@/types/user';
 import { FAST_MODAL_PROPS, getFastModalClassNames } from '@/utils/modal';
+import { toast } from '@/utils/toast';
 import { PRO_BUTTON, PRO_CARD, PRO_MODAL_CLASSNAMES, PRO_TABLE_CLASSNAMES } from '@/utils/ui';
 
 export function ConfigVersionsPage() {
@@ -59,6 +60,28 @@ export function ConfigVersionsPage() {
     new?: MCPConfigVersion;
   }>({});
   const [showDiffOnly, setShowDiffOnly] = useState(true);
+  const [clearTarget, setClearTarget] = useState<{
+    tenant: string;
+    name: string;
+    version: number;
+    historyCount: number;
+  } | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  const handleConfirmClearHistory = async () => {
+    if (!clearTarget) return;
+    setClearing(true);
+    try {
+      await clearConfigHistory(clearTarget.tenant, clearTarget.name);
+      toast.success(t('mcp.configVersions.clear_history_success'));
+      setClearTarget(null);
+      fetchVersions(selectedConfig);
+    } catch {
+      toast.error(t('mcp.configVersions.clear_history_failed'));
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const fetchConfigNames = useCallback(async () => {
     try {
@@ -215,38 +238,59 @@ export function ConfigVersionsPage() {
     return base;
   }, [t, configNames, selectedConfig]);
 
+  const groupedRows = useMemo(() => {
+    const groups = new Map<string, MCPConfigVersion[]>();
+    for (const v of versions) {
+      const key = `${v.tenant}:${v.name}`;
+      const list = groups.get(key);
+      if (list) list.push(v);
+      else groups.set(key, [v]);
+    }
+    const rows: Array<{ record: MCPConfigVersion; isHistory: boolean; isGroupStart: boolean }> = [];
+    for (const group of groups.values()) {
+      const sorted = [...group].sort(
+        (a, b) => Number(b.is_active) - Number(a.is_active) || b.version - a.version,
+      );
+      sorted.forEach((record, idx) => {
+        rows.push({ record, isHistory: !record.is_active, isGroupStart: idx === 0 });
+      });
+    }
+    return rows;
+  }, [versions]);
+
   return (
     <div className="flex flex-col gap-4">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          <h1 className="text-[26px] leading-8 font-medium tracking-tight text-foreground">
             {t('mcp.configVersions.title')}
           </h1>
-          <p className="text-[13px] text-default-500 mt-0.5">
+          <p className="text-[13px] text-default-500 mt-1">
             {t('mcp.configVersions.subtitle')}
           </p>
         </div>
         <Button
+          isIconOnly
           size="sm"
-            variant="flat"
-            radius="full"
-            className={PRO_BUTTON.secondary}
-          startContent={<RefreshCw className="w-3.5 h-3.5" />}
+          variant="flat"
+          radius="full"
+          className="w-10 h-10 bg-white dark:bg-zinc-900 border border-black/[0.06] dark:border-white/10 text-default-700 shadow-sm"
+          aria-label={t('common.refresh')}
           onPress={() => fetchVersions(selectedConfig)}
         >
-          {t('common.refresh')}
+          <RefreshCw className="w-4 h-4" />
         </Button>
       </div>
 
       {/* Unified Filter & Table Card */}
       <Card shadow="none" className={PRO_CARD}>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-divider">
-          <div className="flex items-center gap-2 shrink-0">
-            <h2 className="text-sm font-semibold text-foreground">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-4">
+          <div className="flex items-baseline gap-2 shrink-0">
+            <h2 className="text-lg font-medium tracking-tight text-foreground">
               {t('mcp.configVersions.title')}
             </h2>
-            <span className="px-1.5 py-0.5 rounded-md bg-default-100 text-default-600 text-[11px] font-medium tabular-nums">
+            <span className="text-sm text-default-400 tabular-nums">
               {versions.length}
             </span>
           </div>
@@ -254,15 +298,15 @@ export function ConfigVersionsPage() {
             <Select
               size="sm"
               variant="flat"
-              radius="lg"
+              radius="full"
               disallowEmptySelection
               className="w-36"
               aria-label={t('mcp.configVersions.select_tenant')}
               items={tenantItems}
               selectedKeys={[selectedTenant || '__all__']}
               classNames={{
-                trigger: 'h-9 min-h-9 bg-default-100/80 border border-divider shadow-none data-[hover=true]:bg-default-200/70',
-                value: 'text-xs',
+                trigger: 'h-9 min-h-9 bg-[#f4f4f7] dark:bg-zinc-900 border-0 shadow-none data-[hover=true]:bg-[#ececf1]',
+                value: 'text-[13px] font-medium',
               }}
               onSelectionChange={(keys) => {
                 const first = Array.from(keys)[0];
@@ -277,15 +321,15 @@ export function ConfigVersionsPage() {
             <Select
               size="sm"
               variant="flat"
-              radius="lg"
+              radius="full"
               disallowEmptySelection
               className="w-44"
               aria-label={t('mcp.configVersions.select_config')}
               items={configItems}
               selectedKeys={[selectedConfig || '__all__']}
               classNames={{
-                trigger: 'h-9 min-h-9 bg-default-100/80 border border-divider shadow-none data-[hover=true]:bg-default-200/70',
-                value: 'text-xs',
+                trigger: 'h-9 min-h-9 bg-[#f4f4f7] dark:bg-zinc-900 border-0 shadow-none data-[hover=true]:bg-[#ececf1]',
+                value: 'text-[13px] font-medium',
               }}
               onSelectionChange={(keys) => {
                 const first = Array.from(keys)[0];
@@ -308,33 +352,47 @@ export function ConfigVersionsPage() {
             {t('common.no_data')}
           </div>
         ) : (
+        <div className="overflow-x-auto">
         <Table
           removeWrapper
           aria-label={t('mcp.configVersions.title')}
           shadow="none"
           classNames={{
             ...PRO_TABLE_CLASSNAMES,
-            table: 'table-fixed w-full',
-            td: `${PRO_TABLE_CLASSNAMES.td} py-2.5 overflow-hidden`,
+            table: 'table-fixed w-full min-w-[960px]',
+            td: `${PRO_TABLE_CLASSNAMES.td} py-2.5`,
           }}
         >
           <TableHeader>
-            <TableColumn width={132}>{t('mcp.configVersions.name')}</TableColumn>
-            <TableColumn width={80}>{t('mcp.configVersions.tenant')}</TableColumn>
-            <TableColumn width={48} align="end">{t('mcp.configVersions.version')}</TableColumn>
-            <TableColumn width={72}>{t('mcp.configVersions.created_by')}</TableColumn>
-            <TableColumn width={140}>{t('mcp.configVersions.created_at')}</TableColumn>
-            <TableColumn width={68}>{t('mcp.configVersions.action_type')}</TableColumn>
-            <TableColumn width={88}>{t('mcp.configVersions.active')}</TableColumn>
-            <TableColumn align="end">{t('mcp.configVersions.actions')}</TableColumn>
+            <TableColumn width="24%">{t('mcp.configVersions.name')}</TableColumn>
+            <TableColumn width={76} className="hidden lg:table-cell">{t('mcp.configVersions.tenant')}</TableColumn>
+            <TableColumn width={46} align="end">{t('mcp.configVersions.version')}</TableColumn>
+            <TableColumn width={72} className="hidden lg:table-cell">{t('mcp.configVersions.created_by')}</TableColumn>
+            <TableColumn width={132} className="hidden lg:table-cell">{t('mcp.configVersions.created_at')}</TableColumn>
+            <TableColumn width={76} className="hidden xl:table-cell">{t('mcp.configVersions.action_type')}</TableColumn>
+            <TableColumn width={96}>{t('mcp.configVersions.active')}</TableColumn>
+            <TableColumn width={252} align="end">{t('mcp.configVersions.actions')}</TableColumn>
           </TableHeader>
           <TableBody>
-            {versions.map((record) => (
-              <TableRow key={`${record.name}-${record.version}`}>
-                <TableCell>
-                  <span className="block truncate text-[13px] font-medium text-foreground" title={record.name}>
-                    {record.name}
-                  </span>
+            {groupedRows.map(({ record, isHistory, isGroupStart }) => (
+              <TableRow
+                key={`${record.tenant}-${record.name}-${record.version}`}
+                className={record.is_active ? 'bg-lime/25 dark:bg-lime/5' : isGroupStart ? 'border-t border-black/[0.08]' : ''}
+              >
+                <TableCell className={isHistory ? 'pl-9 relative' : 'pl-4'}>
+                  {isHistory && (
+                    <span aria-hidden="true" className="absolute left-[21px] top-0 bottom-0 w-px bg-default-300 dark:bg-zinc-700" />
+                  )}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`block truncate text-[13px] ${record.is_active ? 'font-semibold text-foreground' : 'font-normal text-default-500'}`} title={record.name}>
+                      {record.name}
+                    </span>
+                    {record.is_active && (
+                      <span className="inline-flex items-center h-5 px-1.5 rounded-md bg-[#18181b] text-white text-[10px] font-medium shrink-0">
+                        {t('mcp.configVersions.current_badge')}
+                      </span>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell>
                   <Chip size="sm" variant="flat" className="h-5 max-w-full px-1.5 font-mono text-[11px]">
@@ -342,7 +400,7 @@ export function ConfigVersionsPage() {
                   </Chip>
                 </TableCell>
                 <TableCell>
-                  <span className="font-mono text-xs tabular-nums">v{record.version}</span>
+                  <span className={`font-mono text-xs tabular-nums ${isHistory ? 'text-default-400' : 'font-medium text-foreground'}`}>v{record.version}</span>
                 </TableCell>
                 <TableCell className="truncate text-xs text-default-600">{record.created_by}</TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-default-500 tabular-nums">
@@ -354,63 +412,84 @@ export function ConfigVersionsPage() {
                   </Chip>
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    size="sm"
-                    variant="dot"
-                    color={record.is_active ? 'success' : 'default'}
-                  >
+                  <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${record.is_active ? 'bg-lime text-lime-ink' : 'bg-[#f4f4f7] text-default-500'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${record.is_active ? 'bg-lime-ink' : 'bg-default-400'}`} />
                     {record.is_active
                       ? t('mcp.configVersions.active')
                       : t('mcp.configVersions.inactive')}
-                  </Chip>
+                  </span>
                 </TableCell>
                 <TableCell>
-                  <div className="inline-flex items-center justify-end gap-1.5">
-                    {!record.is_active && (
-                      <Tooltip content={t('mcp.configVersions.rollback')}>
+                  <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                    {record.is_active &&
+                      groupedRows.some(
+                        (r) =>
+                          r.isHistory &&
+                          r.record.tenant === record.tenant &&
+                          r.record.name === record.name,
+                      ) && (
                         <Button
-                          isIconOnly
                           size="sm"
-                          radius="lg"
-                          color="primary"
+                          radius="full"
                           variant="flat"
-                          className="h-7 w-7 min-w-7"
+                          className="h-7 px-2.5 text-xs font-medium bg-danger-50 text-danger hover:bg-danger-100"
+                          startContent={<Trash2 className="w-3 h-3" />}
+                          aria-label={t('mcp.configVersions.clear_history_title')}
+                          onPress={() =>
+                            setClearTarget({
+                              tenant: record.tenant,
+                              name: record.name,
+                              version: record.version,
+                              historyCount: groupedRows.filter(
+                                (r) =>
+                                  r.isHistory &&
+                                  r.record.tenant === record.tenant &&
+                                  r.record.name === record.name,
+                              ).length,
+                            })
+                          }
+                        >
+                          {t('mcp.configVersions.clear_history')}
+                        </Button>
+                      )}
+                    {!record.is_active && (
+                      <>
+                        <Button
+                          size="sm"
+                          radius="full"
+                          variant="flat"
+                          className="h-7 px-2.5 text-xs font-medium bg-lavender-soft text-lavender-ink"
+                          startContent={<RotateCcw className="w-3 h-3" />}
                           aria-label={t('mcp.configVersions.rollback')}
                           onPress={() => handleSetActive(record.name, record.version)}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
+                          {t('mcp.configVersions.rollback_short')}
                         </Button>
-                      </Tooltip>
-                    )}
-                    {!record.is_active && record.version > 1 && (
-                      <Tooltip content={t('mcp.configVersions.compare_with_previous')}>
                         <Button
-                          isIconOnly
                           size="sm"
-                          radius="lg"
-                          variant="light"
-                          className="h-7 w-7 min-w-7 text-default-500 hover:text-foreground hover:bg-default-100"
+                          radius="full"
+                          variant="flat"
+                          isDisabled={record.version <= 1}
+                          className="h-7 px-2.5 text-xs font-medium bg-[#f4f4f7] dark:bg-zinc-800 text-default-700 dark:text-zinc-200"
+                          startContent={<ChevronLeft className="w-3 h-3" />}
                           aria-label={t('mcp.configVersions.compare_with_previous')}
                           onPress={() => handleCompareWithPrevious(record)}
                         >
-                          <ChevronLeft className="w-3.5 h-3.5" />
+                          {t('mcp.configVersions.prev_short')}
                         </Button>
-                      </Tooltip>
-                    )}
-                    {!record.is_active && record.version < versions.length && (
-                      <Tooltip content={t('mcp.configVersions.compare_with_latest')}>
                         <Button
-                          isIconOnly
                           size="sm"
-                          radius="lg"
-                          variant="light"
-                          className="h-7 w-7 min-w-7 text-default-500 hover:text-foreground hover:bg-default-100"
+                          radius="full"
+                          variant="flat"
+                          isDisabled={record.version >= versions.length}
+                          className="h-7 px-2.5 text-xs font-medium bg-[#f4f4f7] dark:bg-zinc-800 text-default-700 dark:text-zinc-200"
+                          endContent={<ChevronRight className="w-3 h-3" />}
                           aria-label={t('mcp.configVersions.compare_with_latest')}
                           onPress={() => handleCompareWithLatest(record)}
                         >
-                          <ChevronRight className="w-3.5 h-3.5" />
+                          {t('mcp.configVersions.latest_short')}
                         </Button>
-                      </Tooltip>
+                      </>
                     )}
                   </div>
                 </TableCell>
@@ -418,8 +497,60 @@ export function ConfigVersionsPage() {
             ))}
           </TableBody>
         </Table>
+        </div>
         )}
       </Card>
+
+      {/* Clear History Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(clearTarget)}
+        onOpenChange={(open) => {
+          if (!open && !clearing) setClearTarget(null);
+        }}
+        size="sm"
+        {...FAST_MODAL_PROPS}
+      >
+        <ModalContent>
+          {() => (
+            <>
+              <ModalHeader className={PRO_MODAL_CLASSNAMES.header}>
+                {t('mcp.configVersions.clear_history_title')}
+              </ModalHeader>
+              <ModalBody className={PRO_MODAL_CLASSNAMES.body}>
+                <p className="text-sm text-default-700 leading-relaxed">
+                  {clearTarget &&
+                    t('mcp.configVersions.clear_history_confirm', {
+                      name: clearTarget.name,
+                      count: clearTarget.historyCount,
+                      version: clearTarget.version,
+                    })}
+                </p>
+              </ModalBody>
+              <ModalFooter className={PRO_MODAL_CLASSNAMES.footer}>
+                <Button
+                  variant="flat"
+                  radius="full"
+                  className={PRO_BUTTON.secondary}
+                  isDisabled={clearing}
+                  onPress={() => setClearTarget(null)}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  color="danger"
+                  radius="full"
+                  className="h-9 px-4 rounded-full font-medium shadow-sm"
+                  isLoading={clearing}
+                  startContent={!clearing ? <Trash2 className="w-3.5 h-3.5" /> : undefined}
+                  onPress={handleConfirmClearHistory}
+                >
+                  {t('mcp.configVersions.clear_history')}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
 
       {/* Compare Versions Modal */}
       <Modal

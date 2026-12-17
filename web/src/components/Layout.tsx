@@ -132,33 +132,7 @@ export function Layout({ children }: LayoutProps) {
     ? window.RUNTIME_CONFIG?.logoDark || window.RUNTIME_CONFIG?.logo || '/logo-dark.png'
     : window.RUNTIME_CONFIG?.logo || '/logo.png';
 
-  const renderUserMenu = () => (
-    <Dropdown placement="top-start">
-      <DropdownTrigger>
-        <Button
-          variant="light"
-          className="w-full justify-between px-2.5 h-12 data-[hover=true]:bg-content2/80"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Avatar
-              size="sm"
-              name={displayInitial}
-              classNames={{
-                base: 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-semibold shrink-0',
-              }}
-            />
-            <div className="hidden md:flex flex-col items-start min-w-0 text-left leading-tight">
-              <span className="text-sm font-semibold text-foreground truncate max-w-[120px]">
-                {displayName}
-              </span>
-              <span className="text-[11px] text-default-500">
-                {userInfo?.role || 'user'}
-              </span>
-            </div>
-          </div>
-          <ChevronsUpDown className="hidden md:block w-4 h-4 text-default-400 shrink-0" />
-        </Button>
-      </DropdownTrigger>
+  const userMenuItems = (
       <DropdownMenu aria-label="User menu" variant="flat">
         <DropdownSection showDivider>
           <DropdownItem
@@ -210,17 +184,43 @@ export function Layout({ children }: LayoutProps) {
           </DropdownItem>
         </DropdownSection>
       </DropdownMenu>
-    </Dropdown>
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-background text-foreground">
-      {/* Desktop Sidebar — HeroUI Pro Dashboard structure */}
-      <aside className="hidden md:flex md:flex-col md:w-56 md:shrink-0 md:sticky md:top-0 md:h-screen bg-[#f6f6f6] dark:bg-black border-r border-black/[0.05] dark:border-white/[0.08] px-4 py-5">
-        <div className="pb-4 mb-4 border-b border-black/[0.05] dark:border-white/[0.06]">
-          {renderUserMenu()}
+    <div className="min-h-screen bg-canvas dark:bg-black p-2 md:p-3">
+      <div className="app-shell flex flex-col md:flex-row min-h-[calc(100vh-24px)] p-2 gap-2 text-foreground">
+      {/* Desktop Sidebar — reference floating white rounded panel */}
+      <aside className="sidebar-panel hidden md:flex md:flex-col md:w-[248px] md:shrink-0 md:sticky md:top-3 md:h-[calc(100vh-40px)] p-4">
+        <div className="flex items-center gap-2.5 px-1.5 pt-1 pb-4">
+          <img src={appLogo} alt={appTitle} className="w-8 h-8 object-contain shrink-0" />
+          <span className="text-[17px] font-medium tracking-tight text-foreground truncate">
+            {appTitle}
+          </span>
         </div>
 
+        <Dropdown placement="bottom-start">
+          <DropdownTrigger>
+            <button
+              type="button"
+              className="w-full mb-5 flex items-center gap-2.5 rounded-2xl bg-[#f4f4f7] dark:bg-zinc-900 p-3 text-left cursor-pointer hover:bg-[#ececf1] dark:hover:bg-zinc-800 transition-colors"
+              aria-label={t('common.settings')}
+            >
+              <div className="w-9 h-9 rounded-xl bg-lavender-soft text-lavender-ink flex items-center justify-center text-sm font-semibold shrink-0">
+                {displayInitial}
+              </div>
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="text-[13px] font-medium text-foreground truncate">{displayName}</div>
+                <div className="text-xs text-default-500 truncate mt-0.5">
+                  {userInfo?.role === 'admin' ? t('users.role_admin') : t('users.role_normal')}
+                </div>
+              </div>
+              <ChevronsUpDown className="w-4 h-4 text-default-400 shrink-0" />
+            </button>
+          </DropdownTrigger>
+          {userMenuItems}
+        </Dropdown>
+
+        <div className="px-2 pb-2 text-xs text-default-400">{t('nav.workspace')}</div>
         <nav className="flex-1 overflow-y-auto space-y-1 py-1" aria-label="Primary">
           {menuGroups.flatMap((group) => group.items).map((item) => {
             const active = isRouteActive(item.path);
@@ -236,8 +236,8 @@ export function Layout({ children }: LayoutProps) {
                 startContent={<LocalIcon icon={item.icon} width={18} height={18} />}
                 className={
                   active
-                    ? 'justify-start font-medium text-sm h-10 px-3 bg-[#eaeaea] dark:bg-zinc-800/90 text-zinc-950 dark:text-zinc-50 data-[hover=true]:bg-[#e4e4e4] dark:data-[hover=true]:bg-zinc-800'
-                    : 'justify-start font-normal text-sm h-10 px-3 text-default-600 hover:text-foreground data-[hover=true]:bg-black/[0.04] dark:data-[hover=true]:bg-zinc-900'
+                    ? 'justify-start font-medium text-sm h-10 px-3 bg-lavender-soft text-lavender-ink data-[hover=true]:bg-lavender'
+                    : 'justify-start font-normal text-sm h-10 px-3 text-default-600 hover:text-foreground data-[hover=true]:bg-[#f4f4f7] dark:data-[hover=true]:bg-zinc-900'
                 }
               >
                 {item.label}
@@ -276,18 +276,38 @@ export function Layout({ children }: LayoutProps) {
             );
           })}
         </nav>
-        <div className="shrink-0">{renderUserMenu()}</div>
+        <div className="shrink-0">
+          <Dropdown placement="bottom-end">
+            <DropdownTrigger>
+              <Button
+                isIconOnly
+                size="sm"
+                radius="full"
+                variant="light"
+                aria-label={t('common.settings')}
+              >
+                <Avatar
+                  size="sm"
+                  name={displayInitial}
+                  classNames={{ base: 'bg-zinc-900 text-white text-xs font-semibold' }}
+                />
+              </Button>
+            </DropdownTrigger>
+            {userMenuItems}
+          </Dropdown>
+        </div>
       </header>
 
       {/* Main Content */}
-      <main id="main" className="flex-1 min-w-0 px-4 py-5 md:px-6 lg:px-10 md:py-7">
-        <div className="max-w-[1440px] mx-auto w-full">{children}</div>
+      <main id="main" className="flex-1 min-w-0 px-1 py-2 md:px-4 md:py-3">
+        <div className="max-w-[1560px] mx-auto w-full">{children}</div>
       </main>
 
       <ChangePasswordDialog
         isOpen={isChangePasswordOpen}
         onOpenChange={() => setIsChangePasswordOpen(false)}
       />
+      </div>
     </div>
   );
 }

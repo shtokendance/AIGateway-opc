@@ -871,4 +871,32 @@ impl ConfigStore for DbStore {
             model_to_cfg(saved_model)
         })
     }
+
+    fn clear_history(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<u64, StoreError>> {
+        let tenant = tenant_or_default(tenant);
+        let name = name.to_string();
+        Box::pin(async move {
+            let active_ver = active_version_entity::Entity::find()
+                .filter(active_version_entity::Column::Tenant.eq(&tenant))
+                .filter(active_version_entity::Column::Name.eq(&name))
+                .filter(active_version_entity::Column::DeletedAt.is_null())
+                .one(&self.db)
+                .await
+                .map_err(|e| StoreError::Internal(format!("query active_version: {e}")))?
+                .map(|av| av.version);
+
+            let mut query = mcp_config_version_entity::Entity::delete_many()
+                .filter(mcp_config_version_entity::Column::Tenant.eq(&tenant))
+                .filter(mcp_config_version_entity::Column::Name.eq(&name))
+                .filter(mcp_config_version_entity::Column::DeletedAt.is_null());
+            if let Some(av) = active_ver {
+                query = query.filter(mcp_config_version_entity::Column::Version.ne(av));
+            }
+            let res = query
+                .exec(&self.db)
+                .await
+                .map_err(|e| StoreError::Internal(format!("clear config history: {e}")))?;
+            Ok(res.rows_affected)
+        })
+    }
 }
