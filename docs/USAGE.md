@@ -233,6 +233,8 @@ routers:
 servers:
   - name: user-service
     description: "用户管理 MCP 服务"
+    version: "1.0.0"
+    instructions: "查询用户信息前请先确认邮箱格式。" # 可选：服务级使用说明，返回于 initialize / server/discover
     config:
       baseUrl: "http://127.0.0.1:5236"
       apiKey: '{{ env "USER_API_KEY" }}'
@@ -314,28 +316,64 @@ routers:
 mcpServers:
   - type: stdio
     name: local-stdio
-    policy: onStart               # onStart（常驻预热） / onDemand（按需拉起用完即毁）
+    description: "本地知识检索 MCP"       # 可选：服务描述
+    version: "1.0.0"                    # 可选：服务版本
+    instructions: "仅返回可验证的文档结果。" # 可选：未配置时自动透传上游 initialize.instructions
+    instructionsMode: replace           # 可选：replace（默认，覆盖上游） / append（追加到上游说明末尾）
+    policy: onStart                     # onStart（常驻预热） / onDemand（按需拉起用完即毁）
     preinstalled: false
     command: "python3"
     args: ["/path/to/mcp_server.py"]
+    config:                             # 可选：服务级公共变量（在 env / headers / url 中以 {{ .Config.key }} 引用）
+      region: "cn-east"
     env:
-      # 若引用 .Request.*（含 .Request.Claims.*），网关会自动按请求隔离拉起临时子进程
+      # 若 config 或 env 引用 .Request.*（含 .Request.Claims.*），网关会自动按请求隔离拉起临时子进程
       API_TOKEN: "{{ .Request.Headers.X-Api-Token }}"
       USER_ID: "{{ .Request.Claims.user_id }}"
+      REGION: "{{ .Config.region }}"
 
   - type: sse
     name: remote-sse
     url: "http://upstream-host:8000/sse"
     headers:
       X-User-Id: "{{ .Request.Claims.user_id }}"
+    proxy:                              # 可选：HTTP / HTTPS / SOCKS5 上游代理（仅 sse / streamable-http）
+      type: http                        # http | https | socks5 | socks5h
+      host: "proxy.corp.local"
+      port: 8080
 
   - type: streamable-http
     name: remote-http
-    url: "http://upstream-host:8001/mcp"
+    description: "远程企业知识库"
+    instructions: "查询前请先核对租户权限。"
+    instructionsMode: append
+    config:
+      baseUrl: "http://upstream-host:8001"
+      apiKey: '{{ env "KB_API_KEY" }}'
+    url: "{{ .Config.baseUrl }}/mcp"
     headers:
+      Authorization: "Bearer {{ .Config.apiKey }}"
       X-User-Id: "{{ .Request.Claims.user_id }}"
       X-Org-Id: "{{ .Request.Claims.org.id }}"
       X-Scopes: '{{ .Request.Claims.scopes | join "," }}'
+    allowedTools:                       # 可选：省略=暴露全部上游工具；[]=禁用全部；[...]=仅允许白名单（同时拦截 tools/call）
+      - search
+    toolOverrides:                      # 可选：按上游工具名覆盖元数据（不改变工具名/请求体/响应裁剪）
+      search:
+        description: "检索企业知识库（只读）"
+        inputSchema:
+          type: object
+          properties:
+            query:
+              type: string
+              description: "检索关键词"
+          required: ["query"]
+        annotations:
+          title: "知识检索"
+          readOnlyHint: true
+          destructiveHint: false
+        meta:                           # 合并到 tools/list 与 tools/call 返回结果的 _meta（值为 null 可删除上游键）
+          category: "knowledge"
 ```
 
 ---
@@ -467,7 +505,8 @@ curl -N -H "Mcp-Session-Id: $SID" -H "Last-Event-ID: 1" http://127.0.0.1:5235/ga
 | | `GET /api/mcp/configs/versions` | 登录用户 | 查询版本历史（支持 `?tenant=`、`?names=a,b`，按 `version DESC`） |
 | | `POST /api/mcp/configs/{tenant}/{name}/versions/{version}/active` | 登录用户（按租户） | 回滚/激活指定历史版本（可恢复已软删配置） |
 | | `POST /api/mcp/configs/sync` | Admin | 全量重新加载配置并通知数据面热同步 |
-| | `GET /api/mcp/capabilities/{tenant}/{name}` | 登录用户（按租户） | 查询实时/缓存的工具、提示词与服务元信息 |
+| | `GET /api/mcp/capabilities/{tenant}/{name}` | 登录用户（按租户） | 查询实时/缓存的工具、提示词、使用说明与服务元信息 |
+| | `POST /api/mcp/servers/probe` | 登录用户（按租户） | 实时探测上游代理 MCP 服务（`stdio` / `sse` / `streamable-http`）返回原始工具列表与上游 `instructions`（供控制台勾选白名单与配置覆盖） |
 | **OpenAPI** | `POST /api/openapi/import` | 登录用户（按租户） | 上传 OpenAPI 3.x / Swagger 2.0（`multipart/form-data`：`file`、`tenantName`、`prefix`；或原始 body + query 参数）并立即生效 |
 | **Chat** | `GET /api/chat/sessions` / `DELETE /api/chat/sessions/{id}` | 登录用户 | 会话列表与删除 |
 | | `PUT /api/chat/sessions/{id}/title` | 登录用户 | 修改会话标题 |

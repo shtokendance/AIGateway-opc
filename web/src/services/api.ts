@@ -3,8 +3,8 @@ import {t} from 'i18next';
 import yaml from 'js-yaml';
 
 import i18n from '../i18n';
-import type {Gateway} from '../types/gateway';
-import type {MCPConfigVersionListResponse} from '../types/mcp';
+import type { Gateway, MCPServerConfig } from '../types/gateway';
+import type { MCPConfigVersionListResponse, MCPServerProbeResult } from '../types/mcp';
 import {handleApiError} from '../utils/error-handler';
 import {toast} from '../utils/toast';
 
@@ -95,7 +95,9 @@ export const updateMCPServer = async (config: string) => {
 
 export const deleteMCPServer = async (tenant: string, name: string) => {
   try {
-    const response = await api.delete(`/mcp/configs/${tenant}/${name}`);
+    const response = await api.delete(
+      `/mcp/configs/${encodeURIComponent(tenant)}/${encodeURIComponent(name)}`,
+    );
     return response.data;
   } catch (error) {
     handleApiError(error, 'errors.delete_mcp_server');
@@ -248,7 +250,7 @@ export const getTenants = async () => {
 
 export const getTenant = async (name: string) => {
   try {
-    const response = await api.get(`/auth/tenants/${name}`);
+    const response = await api.get(`/auth/tenants/${encodeURIComponent(name)}`);
     return response.data.data || response.data;
   } catch (error) {
     handleApiError(error, 'errors.fetch_tenant');
@@ -597,7 +599,9 @@ export const getMCPConfigVersions = async (tenant?: string, name?: string): Prom
 
 export const setActiveVersion = async (tenant: string, name: string, version: number): Promise<void> => {
   try {
-    await api.post(`/mcp/configs/${tenant}/${name}/versions/${version}/active`);
+    await api.post(
+      `/mcp/configs/${encodeURIComponent(tenant)}/${encodeURIComponent(name)}/versions/${version}/active`,
+    );
   } catch (error) {
     handleApiError(error, 'errors.set_active_version');
     throw error;
@@ -655,12 +659,26 @@ export const saveChatMessage = async (message: {
 // MCP Server Capabilities API
 export const getMCPServerCapabilities = async (tenant: string, serverName: string) => {
   try {
-    const response = await api.get(`/mcp/capabilities/${tenant}/${serverName}`);
+    const response = await api.get(
+      `/mcp/capabilities/${encodeURIComponent(tenant)}/${encodeURIComponent(serverName)}`,
+    );
     return response.data.data || response.data;
   } catch (error) {
     handleApiError(error, 'errors.fetch_mcp_capabilities');
     throw error;
   }
+};
+
+export const probeMCPServer = async (
+  server: MCPServerConfig,
+  tenant?: string,
+): Promise<MCPServerProbeResult> => {
+  const response = await api.post(
+    '/mcp/servers/probe',
+    { tenant, server },
+    { timeout: 20000 },
+  );
+  return response.data.data || response.data;
 };
 
 

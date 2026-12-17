@@ -1,6 +1,6 @@
 import Editor from '@monaco-editor/react';
 import yaml from 'js-yaml';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { defaultConfig } from '../constants/defaultConfig';
@@ -9,18 +9,40 @@ import { MCPServersConfig } from './MCPServersConfig';
 import { PromptsConfig } from './PromptsConfig';
 import { RouterConfig } from './RouterConfig';
 import { ServersConfig } from './ServersConfig';
-import { ToolsConfig } from './ToolsConfig';
 
 import { getTenants } from '@/services/api';
 import { ConfigEditorProps, Gateway, Tenant } from '@/types/gateway';
 
-type SectionKey = 'tools' | 'http-servers' | 'mcp-servers' | 'routers' | 'prompts';
+type SectionKey = 'http-servers' | 'mcp-servers' | 'routers' | 'prompts';
+
+function inferDefaultSection(parsed: Gateway | null): SectionKey {
+  const mcpCount = parsed?.mcpServers?.length || 0;
+  const httpCount = parsed?.servers?.length || 0;
+  if (mcpCount > 0 && httpCount === 0) {
+    return 'mcp-servers';
+  }
+  return 'http-servers';
+}
+
+function parseGatewayYaml(config: string): Gateway | null {
+  if (!config || config.trim() === '') return null;
+  try {
+    return yaml.load(config) as Gateway;
+  } catch {
+    return null;
+  }
+}
 
 export function ConfigEditor({ config, onChange, isDark, editorOptions, isEditing }: ConfigEditorProps) {
   const { t } = useTranslation();
   const [isYamlMode, setIsYamlMode] = useState<boolean>(false);
-  const [activeSection, setActiveSection] = useState<SectionKey>('tools');
-  const [parsedConfig, setParsedConfig] = useState<Gateway | null>(null);
+  const [activeSection, setActiveSection] = useState<SectionKey>(() =>
+    inferDefaultSection(parseGatewayYaml(config)),
+  );
+  const hasAutoSelectedSection = useRef<boolean>(Boolean(config && config.trim() !== ''));
+  const [parsedConfig, setParsedConfig] = useState<Gateway | null>(() =>
+    parseGatewayYaml(config) || defaultConfig,
+  );
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [generalFormState, setGeneralFormState] = useState<{ name?: string; tenant?: string }>({});
 
@@ -67,6 +89,10 @@ export function ConfigEditor({ config, onChange, isDark, editorOptions, isEditin
 
       const parsed = yaml.load(config) as Gateway;
       setParsedConfig(parsed);
+      if (!hasAutoSelectedSection.current) {
+        hasAutoSelectedSection.current = true;
+        setActiveSection(inferDefaultSection(parsed));
+      }
     } catch (e) {
       console.error("Failed to parse config:", e);
       setParsedConfig(defaultConfig);
@@ -174,7 +200,6 @@ export function ConfigEditor({ config, onChange, isDark, editorOptions, isEditin
             <div className="segmented" role="tablist" aria-label="Configuration sections">
               {(
                 [
-                  ['tools', t('gateway.tools')],
                   ['http-servers', t('gateway.http_servers')],
                   ['mcp-servers', t('gateway.mcp_servers')],
                   ['routers', t('gateway.routers')],
@@ -186,7 +211,11 @@ export function ConfigEditor({ config, onChange, isDark, editorOptions, isEditin
                   type="button"
                   role="tab"
                   aria-selected={activeSection === key}
-                  aria-pressed={activeSection === key}
+                  style={
+                    activeSection === key
+                      ? { background: 'var(--accent-wash)', fontWeight: 600 }
+                      : undefined
+                  }
                   onClick={() => setActiveSection(key)}
                 >
                   {label}
@@ -196,9 +225,6 @@ export function ConfigEditor({ config, onChange, isDark, editorOptions, isEditin
           </div>
 
           <div>
-            {activeSection === 'tools' && (
-              <ToolsConfig parsedConfig={parsedConfig || defaultConfig} updateConfig={updateConfig} />
-            )}
             {activeSection === 'http-servers' && (
               <ServersConfig parsedConfig={parsedConfig || defaultConfig} updateConfig={updateConfig} />
             )}

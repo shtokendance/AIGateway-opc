@@ -1091,6 +1091,7 @@ for line in sys.stdin:
             version: String::new(),
             allowed_tools: vec!["echo_hdrs".into()],
             config: BTreeMap::new(),
+            ..Default::default()
         }],
         tools: vec![ToolConfig {
             name: "echo_hdrs".into(),
@@ -1136,6 +1137,7 @@ for line in sys.stdin:
             version: String::new(),
             allowed_tools: vec!["ping_b".into()],
             config: BTreeMap::new(),
+            ..Default::default()
         }],
         tools: vec![ToolConfig {
             name: "ping_b".into(),
@@ -1162,6 +1164,7 @@ for line in sys.stdin:
             version: String::new(),
             allowed_tools: vec!["ping_c".into()],
             config: BTreeMap::new(),
+            ..Default::default()
         }],
         tools: vec![ToolConfig {
             name: "ping_c".into(),

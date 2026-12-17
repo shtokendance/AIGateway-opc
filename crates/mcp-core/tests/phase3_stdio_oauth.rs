@@ -51,6 +51,7 @@ for line in sys.stdin:
             url: None,
             policy: "onDemand".into(),
             preinstalled: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -312,6 +313,7 @@ for line in sys.stdin:
             url: None,
             policy: "onDemand".into(),
             preinstalled: false,
+            ..Default::default()
         }],
         ..Default::default()
     };

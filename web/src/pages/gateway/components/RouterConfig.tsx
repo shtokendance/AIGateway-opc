@@ -2,10 +2,15 @@ import { Input, Select, SelectItem, Button, Switch, Checkbox, Chip, Accordion, A
 import { useState } from "react";
 import { useTranslation } from 'react-i18next';
 
-import { BENLAI_CLAIM_HEADERS, hasAllBenlaiClaimHeadersForRouter } from '../constants/benlaiClaims';
+import {
+  BENLAI_CLAIM_HEADERS,
+  hasAllBenlaiClaimHeadersForRouter,
+  isRouterBenlaiClaimsActive,
+  syncBenlaiClaimsInConfig,
+} from '../constants/benlaiClaims';
 
 import LocalIcon from '@/components/LocalIcon';
-import { Gateway, CORSConfig, Tenant } from '@/types/gateway';
+import { Gateway, CORSConfig, RouterConfig as RouterConfigType, Tenant } from '@/types/gateway';
 
 interface RouterConfigProps {
   parsedConfig: Gateway;
@@ -27,12 +32,42 @@ export function RouterConfig({
   const [headerInput, setHeaderInput] = useState("");
   const [exposeHeaderInput, setExposeHeaderInput] = useState("");
 
+  const applyRoutersChange = (
+    nextRouters: RouterConfigType[],
+    extraDisabledServers?: string[],
+  ) => {
+    const synced = syncBenlaiClaimsInConfig(
+      {
+        ...parsedConfig,
+        routers: nextRouters,
+      },
+      extraDisabledServers,
+    );
+    updateConfig({
+      routers: synced.routers,
+      ...(Array.isArray(parsedConfig?.tools) || synced.tools.length > 0
+        ? { tools: synced.tools }
+        : {}),
+      ...(Array.isArray(parsedConfig?.mcpServers) || synced.mcpServers.length > 0
+        ? { mcpServers: synced.mcpServers }
+        : {}),
+    });
+  };
+
   const updateRouter = (index: number, field: string, value: string) => {
-    const updatedRouters = [...routers];
-    updatedRouters[index] = {
-      ...updatedRouters[index],
-      [field]: value
-    };
+    const prevServer = routers[index]?.server;
+    const updatedRouters = routers.map((r, i) =>
+      i === index ? { ...r, [field]: value } : r,
+    );
+    if (
+      field === 'server' &&
+      prevServer &&
+      prevServer !== value &&
+      isRouterBenlaiClaimsActive(parsedConfig, routers[index])
+    ) {
+      applyRoutersChange(updatedRouters, [prevServer]);
+      return;
+    }
     updateConfig({ routers: updatedRouters });
   };
 
@@ -350,16 +385,21 @@ export function RouterConfig({
                     isSelected={Boolean(router.auth)}
                     onValueChange={(isSelected) => {
                       const updatedRouters = [...routers];
+                      const wasBenlaiActive = isRouterBenlaiClaimsActive(parsedConfig, router);
                       if (isSelected) {
                         updatedRouters[index] = {
                           ...updatedRouters[index],
                           auth: { mode: 'oauth2' }
                         };
+                        updateConfig({ routers: updatedRouters });
                       } else {
                         const { auth: _auth, ...rest } = updatedRouters[index];
                         updatedRouters[index] = rest;
+                        applyRoutersChange(
+                          updatedRouters,
+                          wasBenlaiActive && router.server ? [router.server] : undefined,
+                        );
                       }
-                      updateConfig({ routers: updatedRouters });
                     }}
                   />
                   <span className="text-sm font-medium">{t('gateway.enable_auth')}</span>
@@ -376,6 +416,7 @@ export function RouterConfig({
                         const mode = e.target.value;
                         if (!mode) return;
                         const updatedRouters = [...routers];
+                        const wasBenlaiActive = isRouterBenlaiClaimsActive(parsedConfig, router);
                         const prevBenlai = router.auth?.benlaiClaims;
                         updatedRouters[index] = {
                           ...updatedRouters[index],
@@ -384,7 +425,11 @@ export function RouterConfig({
                               ? { mode, benlaiClaims: prevBenlai }
                               : { mode },
                         };
-                        updateConfig({ routers: updatedRouters });
+                        if (mode !== 'jwt' && wasBenlaiActive && router.server) {
+                          applyRoutersChange(updatedRouters, [router.server]);
+                        } else {
+                          updateConfig({ routers: updatedRouters });
+                        }
                       }}
                     >
                       <SelectItem key="oauth2" textValue="OAuth2">OAuth2</SelectItem>
@@ -415,7 +460,10 @@ export function RouterConfig({
                                 benlaiClaims: checked,
                               },
                             };
-                            updateConfig({ routers: updatedRouters });
+                            applyRoutersChange(
+                              updatedRouters,
+                              !checked && router.server ? [router.server] : undefined,
+                            );
                           }}
                         >
                           <span className="text-sm font-medium">
@@ -425,7 +473,7 @@ export function RouterConfig({
                         <p className="text-xs text-default-500 pl-6">
                           {t(
                             'gateway.benlai_claims_hint',
-                            '保存时自动向工具 Headers 与 MCP 服务 Headers 注入：user_mobile、user_sysno、user_name、employee_id、user_email、dept_code、wecom_id',
+                            '勾选后立即注入对应服务：HTTP 工具 / HTTP·SSE MCP 写入 Headers，Stdio MCP 自动追加命令行参数 --key={{.Request.Claims.key}}',
                           )}
                         </p>
                         <div className="flex flex-wrap gap-1 pl-6">
@@ -448,12 +496,17 @@ export function RouterConfig({
                   size="sm"
                   startContent={<LocalIcon icon="lucide:trash-2" />}
                   onPress={() => {
-                    const updatedRouters = [...routers];
-                    updatedRouters.splice(index, 1);
-                    updateConfig({ routers: updatedRouters });
+                    const targetRouter = routers[index];
+                    const wasBenlaiActive = isRouterBenlaiClaimsActive(parsedConfig, targetRouter);
+                    const updatedRouters = routers.filter((_, i) => i !== index);
+                    if (wasBenlaiActive && targetRouter?.server) {
+                      applyRoutersChange(updatedRouters, [targetRouter.server]);
+                    } else {
+                      updateConfig({ routers: updatedRouters });
+                    }
                   }}
                 >
-                  {t('gateway.remove_server')}
+                  {t('gateway.remove_router', '删除路由')}
                 </Button>
               </div>
             </div>

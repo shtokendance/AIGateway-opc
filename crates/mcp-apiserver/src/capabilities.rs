@@ -3,9 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use mcp_config::mcp::MCPConfig;
-use mcp_core::executor::HttpExecutor;
-use mcp_core::protocol::{JsonRpcRequest, PROTOCOL_VERSION};
+use mcp_config::mcp::{MCPConfig, MCPServerConfig};
+use mcp_core::error::CoreError;
+use mcp_core::executor::{HttpExecutor, ProxyUpstreamOptions};
+use mcp_core::protocol::{JsonRpcRequest, PROTOCOL_VERSION, UpstreamProbeData};
 use mcp_core::stdio::StdioPool;
 use mcp_store::store::ConfigStore;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ pub struct ServerCapabilities {
     pub last_synced: String,
     #[serde(default)]
     pub server_info: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 #[derive(Clone)]
@@ -147,6 +150,13 @@ impl CapabilitiesCache {
                 "name": cfg.name,
                 "version": env!("CARGO_PKG_VERSION"),
             }),
+            instructions: cfg.servers.iter().find_map(|s| {
+                s.instructions
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(ToOwned::to_owned)
+            }),
             ..Default::default()
         };
 
@@ -178,7 +188,13 @@ impl CapabilitiesCache {
         }
 
         for ms in &cfg.mcp_servers {
-            let key = format!("cap:{}:{}:{}", cfg.tenant, cfg.name, ms.name);
+            let key = format!(
+                "cap:{}:{}:{}:{}",
+                cfg.tenant,
+                cfg.name,
+                ms.name,
+                ms.upstream_fingerprint()
+            );
             let init_req = JsonRpcRequest {
                 jsonrpc: "2.0".into(),
                 id: Some(json!(1)),
@@ -189,7 +205,40 @@ impl CapabilitiesCache {
                     "clientInfo": { "name": "mcp-gateway", "version": env!("CARGO_PKG_VERSION") }
                 })),
             };
-            let _ = self.call_upstream(ms, &key, &init_req).await;
+            let upstream_inst = match self.call_upstream(ms, &key, &init_req).await {
+                Ok(init_resp) => init_resp
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("instructions"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned),
+                Err(_) => None,
+            };
+            if out.instructions.is_none() {
+                let configured = ms
+                    .instructions
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let append_mode = ms
+                    .instructions_mode
+                    .as_deref()
+                    .is_some_and(|m| m.eq_ignore_ascii_case("append"));
+                out.instructions = if configured.is_some() && !append_mode {
+                    configured.map(ToOwned::to_owned)
+                } else if append_mode {
+                    match (upstream_inst, configured) {
+                        (Some(up), Some(c)) => Some(format!("{up}\n\n{c}")),
+                        (Some(up), None) => Some(up),
+                        (None, Some(c)) => Some(c.to_string()),
+                        (None, None) => None,
+                    }
+                } else {
+                    upstream_inst
+                };
+            }
 
             match self
                 .call_upstream(
@@ -206,8 +255,9 @@ impl CapabilitiesCache {
             {
                 Ok(resp) => {
                     if let Some(arr) = resp.result.as_ref().and_then(|r| r.get("tools")).and_then(Value::as_array) {
-                        for item in arr {
-                            let mut v = item.clone();
+                        let mut filtered_tools = arr.clone();
+                        ms.apply_tools_list_policy(&mut filtered_tools);
+                        for mut v in filtered_tools {
                             if let Some(obj) = v.as_object_mut() {
                                 obj.entry("enabled").or_insert(Value::Bool(true));
                                 obj.entry("lastSynced").or_insert_with(|| Value::String(now.clone()));
@@ -294,30 +344,69 @@ impl CapabilitiesCache {
         (out, had_proxy_error)
     }
 
+    /// Performs a one-shot design-time probe against an unsaved/edited `MCPServerConfig`
+    /// (`initialize` + `tools/list`), returning the raw upstream tool list and instructions
+    /// without persisting sessions or applying gateway filters.
+    pub async fn probe_mcp_server(&self, ms: &MCPServerConfig) -> Result<UpstreamProbeData, CoreError> {
+        let uses_req = ms.uses_request_templates();
+        let fut = async {
+            if ms.server_type == "stdio" {
+                self.stdio.probe_once(ms).await
+            } else {
+                self.executor.probe_mcp_upstream(ms).await
+            }
+        };
+        let mut data = match tokio::time::timeout(Duration::from_secs(15), fut).await {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => {
+                if uses_req && matches!(e, CoreError::Upstream(_)) {
+                    return Err(CoreError::Upstream(format!(
+                        "{e} (note: configuration references .Request.* templates which are empty during design-time probe)"
+                    )));
+                }
+                return Err(e);
+            }
+            Err(_) => {
+                return Err(CoreError::Upstream(
+                    "upstream probe timed out after 15s".into(),
+                ));
+            }
+        };
+        if uses_req {
+            data.warnings.push(
+                "Configuration references .Request.* templates which are empty during design-time probe."
+                    .to_string(),
+            );
+        }
+        Ok(data)
+    }
+
     async fn call_upstream(
         &self,
-        ms: &mcp_config::mcp::MCPServerConfig,
+        ms: &MCPServerConfig,
         key: &str,
         rpc: &JsonRpcRequest,
-    ) -> Result<mcp_core::protocol::JsonRpcResponse, mcp_core::error::CoreError> {
+    ) -> Result<mcp_core::protocol::JsonRpcResponse, CoreError> {
         if ms.server_type == "stdio" {
             self.stdio.call(ms, rpc).await
-        } else if ms.server_type == "sse" {
-            let url = ms
-                .url
-                .as_deref()
-                .ok_or_else(|| mcp_core::error::CoreError::BadRequest("missing sse url".into()))?;
-            self.executor
-                .proxy_mcp_sse_with_headers(key, url, rpc, None, Some(&ms.headers))
-                .await
         } else {
-            let url = ms
-                .url
-                .as_deref()
-                .ok_or_else(|| mcp_core::error::CoreError::BadRequest("missing streamable url".into()))?;
-            self.executor
-                .proxy_mcp_streamable_with_headers(key, url, rpc, None, Some(&ms.headers))
-                .await
+            let url = ms.url.as_deref().ok_or_else(|| {
+                CoreError::BadRequest(format!("missing {} url", ms.server_type))
+            })?;
+            let opts = ProxyUpstreamOptions {
+                server_config: Some(&ms.config),
+                configured_headers: Some(&ms.headers),
+                proxy: ms.proxy.as_ref(),
+            };
+            if ms.server_type == "sse" {
+                self.executor
+                    .proxy_mcp_sse_with_options(key, url, rpc, None, &opts)
+                    .await
+            } else {
+                self.executor
+                    .proxy_mcp_streamable_with_options(key, url, rpc, None, &opts)
+                    .await
+            }
         }
     }
 }

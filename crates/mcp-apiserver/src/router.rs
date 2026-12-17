@@ -8,7 +8,12 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use mcp_config::mcp::{MCPConfig, merge_configs, normalize_router_prefix, validate_mcp_configs};
+use mcp_config::mcp::{
+    MCPConfig, MCPServerConfig, merge_configs, normalize_router_prefix, validate_mcp_configs,
+};
+use mcp_core::acl::InternalNetworkAcl;
+use mcp_core::executor::HttpExecutor;
+use mcp_core::stdio::StdioPool;
 use mcp_store::notifier::ReloadNotifier;
 use mcp_store::state::HotState;
 use mcp_store::store::ConfigStore;
@@ -105,6 +110,7 @@ pub fn apiserver_router(state: ApiState) -> Router {
             post(activate_config_version),
         )
         .route("/mcp/capabilities/{tenant}/{name}", get(get_capabilities))
+        .route("/mcp/servers/probe", post(probe_mcp_server))
         .route("/openapi/preview", post(preview_openapi))
         .route("/openapi/import", post(import_openapi))
         .route("/chat/sessions", get(list_chat_sessions))
@@ -1287,6 +1293,25 @@ async fn get_capabilities(
                         Some(v)
                     })
                     .collect();
+                let instructions = cfg
+                    .servers
+                    .iter()
+                    .find_map(|s| {
+                        s.instructions
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty())
+                            .map(ToOwned::to_owned)
+                    })
+                    .or_else(|| {
+                        cfg.mcp_servers.iter().find_map(|m| {
+                            m.instructions
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|v| !v.is_empty())
+                                .map(ToOwned::to_owned)
+                        })
+                    });
                 Json(json!({
                     "message": lang.msg("SuccessMCPCapabilities"),
                     "data": {
@@ -1298,7 +1323,8 @@ async fn get_capabilities(
                         "serverInfo": {
                             "name": cfg.name,
                             "version": env!("CARGO_PKG_VERSION")
-                        }
+                        },
+                        "instructions": instructions
                     }
                 }))
                 .into_response()
@@ -1314,6 +1340,61 @@ async fn get_capabilities(
             Json(json!({ "error": e.to_string() })),
         )
             .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProbeMCPServerReq {
+    #[serde(default)]
+    tenant: Option<String>,
+    server: MCPServerConfig,
+}
+
+async fn probe_mcp_server(
+    State(st): State<ApiState>,
+    Extension(claims): Extension<JwtClaims>,
+    headers: HeaderMap,
+    Json(req): Json<ProbeMCPServerReq>,
+) -> Response {
+    let lang = Lang::from_headers(&headers);
+    let tenant_name = req
+        .tenant
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    if let Err((code, msg)) = check_tenant_permission(&st, &claims, tenant_name, None, lang).await {
+        return (code, Json(json!({ "error": msg }))).into_response();
+    }
+    if let Err(e) = req.server.validate() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": lang.msg_with("ErrorMCPServerValidation", &[("Reason", &e.to_string())])
+            })),
+        )
+            .into_response();
+    }
+
+    let probe_res = if let Some(cap) = &st.capabilities {
+        cap.probe_mcp_server(&req.server).await
+    } else {
+        let exec = match HttpExecutor::new(InternalNetworkAcl::disabled()) {
+            Ok(e) => Arc::new(e),
+            Err(e) => return e.into_response(),
+        };
+        let fallback_cap = CapabilitiesCache::new(
+            std::time::Duration::from_secs(1),
+            exec,
+            StdioPool::new(),
+        );
+        fallback_cap.probe_mcp_server(&req.server).await
+    };
+
+    match probe_res {
+        Ok(data) => Json(json!({ "status": "success", "data": data })).into_response(),
+        Err(e) => e.into_response(),
     }
 }
 

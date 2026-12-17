@@ -29,9 +29,20 @@ export interface Gateway {
   updatedAt: string;
 }
 
+export interface ToolOverrideConfig {
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+}
+
 export interface MCPServerConfig {
   type: string;
   name: string;
+  description?: string;
+  version?: string;
+  instructions?: string;
+  instructionsMode?: 'replace' | 'append';
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -39,6 +50,10 @@ export interface MCPServerConfig {
   url?: string;
   policy: string;
   preinstalled: boolean;
+  allowedTools?: string[];
+  toolOverrides?: Record<string, ToolOverrideConfig>;
+  config?: Record<string, string>;
+  proxy?: ProxyConfig;
 }
 
 export interface ToolConfig {
@@ -53,12 +68,15 @@ export interface ToolConfig {
   requestBody: string;
   responseBody: string;
   inputSchema?: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
 }
 
 export interface ServerConfig {
   name: string;
   description: string;
   version?: string;
+  instructions?: string;
   allowedTools?: string[];
   config?: Record<string, string>;
 }

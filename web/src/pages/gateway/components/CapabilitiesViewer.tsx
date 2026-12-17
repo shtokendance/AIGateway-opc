@@ -1179,6 +1179,15 @@ const CapabilitiesViewer: React.FC<CapabilitiesViewerProps> = ({
 
   return (
     <div className={`space-y-4 ${className}`}>
+      {state.data?.instructions && (
+        <Card className="p-4 border border-default-200 bg-default-50">
+          <div className="flex items-center gap-2 mb-1.5 text-sm font-semibold">
+            <LocalIcon icon="mdi:book-open-page-variant" className="text-primary-600" />
+            <span>{t('capabilities.instructions', '使用说明 (Instructions)')}</span>
+          </div>
+          <p className="text-sm text-default-700 whitespace-pre-wrap">{state.data.instructions}</p>
+        </Card>
+      )}
       {/* 搜索和筛选栏 */}
       <div className="flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row gap-4">

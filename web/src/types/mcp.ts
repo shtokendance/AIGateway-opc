@@ -76,6 +76,14 @@ export interface MCPCapabilities {
   prompts?: Prompt[];
   resources?: Resource[];
   resourceTemplates?: ResourceTemplate[];
+  instructions?: string;
+}
+
+export interface MCPServerProbeResult {
+  tools: Tool[];
+  upstreamInstructions?: string;
+  serverInfo?: Record<string, unknown>;
+  warnings?: string[];
 }
 
 export type CapabilityType = 'tools' | 'prompts' | 'resources' | 'resourceTemplates';

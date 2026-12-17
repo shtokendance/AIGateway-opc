@@ -317,6 +317,7 @@ pub struct DiskStore {
     dir: PathBuf,
     mem: MemoryStore,
     file_mtimes: Arc<RwLock<HashMap<PathBuf, (SystemTime, u64)>>>,
+    key_paths: Arc<RwLock<HashMap<(String, String), PathBuf>>>,
 }
 
 impl DiskStore {
@@ -347,6 +348,7 @@ impl DiskStore {
             dir,
             mem,
             file_mtimes: Arc::new(RwLock::new(HashMap::new())),
+            key_paths: Arc::new(RwLock::new(HashMap::new())),
         };
         store.sync_from_disk_strict(true).await?;
         Ok(store)
@@ -354,6 +356,14 @@ impl DiskStore {
 
     fn file_path(&self, tenant: &str, name: &str) -> PathBuf {
         self.dir.join(format!("{tenant}__{name}.yaml"))
+    }
+
+    async fn resolve_path(&self, tenant: &str, name: &str) -> PathBuf {
+        let key = (tenant_or_default(tenant), name.to_string());
+        if let Some(existing) = self.key_paths.read().await.get(&key) {
+            return existing.clone();
+        }
+        self.file_path(&key.0, &key.1)
     }
 
     fn versions_file_path(&self, tenant: &str, name: &str) -> PathBuf {
@@ -405,6 +415,7 @@ impl DiskStore {
         }
 
         let mut present_keys = std::collections::HashSet::new();
+        let mut parsed_paths: HashMap<(String, String), PathBuf> = HashMap::new();
         let mut sorted_paths: Vec<(PathBuf, SystemTime)> = disk_stats
             .iter()
             .map(|(p, (mt, _))| (p.clone(), *mt))
@@ -428,7 +439,9 @@ impl DiskStore {
             let tenant = tenant_or_default(&cfg.tenant);
             let name = cfg.name.clone();
             let fallback_ts = DateTime::<Utc>::from(mtime).to_rfc3339();
-            present_keys.insert((tenant.clone(), name.clone()));
+            let key = (tenant.clone(), name.clone());
+            present_keys.insert(key.clone());
+            parsed_paths.insert(key, path.clone());
             match self.mem.upsert_from_disk(cfg, fallback_ts).await {
                 Ok(version_pushed) => {
                     if version_pushed {
@@ -443,6 +456,13 @@ impl DiskStore {
         }
 
         self.mem.retain_active_keys(&present_keys).await;
+        {
+            let mut kp = self.key_paths.write().await;
+            kp.retain(|k, _| present_keys.contains(k));
+            for (k, p) in parsed_paths {
+                kp.insert(k, p);
+            }
+        }
         *self.file_mtimes.write().await = disk_stats;
         Ok(())
     }
@@ -492,6 +512,10 @@ impl ConfigStore for DiskStore {
             let path = self.file_path(&tenant, &name);
             let yaml = serde_yaml::to_string(&saved).map_err(|e| StoreError::Internal(e.to_string()))?;
             tokio::fs::write(&path, yaml).await?;
+            self.key_paths
+                .write()
+                .await
+                .insert((tenant.clone(), name.clone()), path.clone());
             self.record_file_stat(&path).await;
             self.persist_versions(&tenant, &name).await?;
             Ok(())
@@ -504,15 +528,19 @@ impl ConfigStore for DiskStore {
             cfg.tenant = tenant_or_default(&cfg.tenant);
             let tenant = cfg.tenant.clone();
             let name = cfg.name.clone();
+            let path = self.resolve_path(&tenant, &name).await;
             self.mem.update(cfg, &actor).await?;
             let saved = self
                 .mem
                 .get(&tenant, &name)
                 .await?
                 .ok_or_else(|| StoreError::Internal("updated config missing from memory".into()))?;
-            let path = self.file_path(&tenant, &name);
             let yaml = serde_yaml::to_string(&saved).map_err(|e| StoreError::Internal(e.to_string()))?;
             tokio::fs::write(&path, yaml).await?;
+            self.key_paths
+                .write()
+                .await
+                .insert((tenant.clone(), name.clone()), path.clone());
             self.record_file_stat(&path).await;
             self.persist_versions(&tenant, &name).await?;
             Ok(())
@@ -524,11 +552,15 @@ impl ConfigStore for DiskStore {
         let name = name.to_string();
         let actor = actor.to_string();
         Box::pin(async move {
+            let path = self.resolve_path(&tenant, &name).await;
             self.mem.delete(&tenant, &name, &actor).await?;
-            let path = self.file_path(&tenant, &name);
             if tokio::fs::try_exists(&path).await.unwrap_or(false) {
                 tokio::fs::remove_file(&path).await?;
             }
+            self.key_paths
+                .write()
+                .await
+                .remove(&(tenant.clone(), name.clone()));
             self.file_mtimes.write().await.remove(&path);
             self.persist_versions(&tenant, &name).await?;
             Ok(())
@@ -550,10 +582,14 @@ impl ConfigStore for DiskStore {
         let name = name.to_string();
         let actor = actor.to_string();
         Box::pin(async move {
+            let path = self.resolve_path(&tenant, &name).await;
             let cfg = self.mem.activate_version(&tenant, &name, version, &actor).await?;
-            let path = self.file_path(&tenant, &name);
             let yaml = serde_yaml::to_string(&cfg).map_err(|e| StoreError::Internal(e.to_string()))?;
             tokio::fs::write(&path, yaml).await?;
+            self.key_paths
+                .write()
+                .await
+                .insert((tenant.clone(), name.clone()), path.clone());
             self.record_file_stat(&path).await;
             self.persist_versions(&tenant, &name).await?;
             Ok(cfg)
@@ -630,4 +666,71 @@ fn push_version_with_time(
         is_active,
         hash,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn disk_store_updates_and_deletes_non_canonical_yaml_without_duplication() {
+        let unique = format!(
+            "disk_store_non_canonical_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let original_path = dir.join("rest-notes-demo.yaml");
+        let canonical_path = dir.join("default__rest-notes-demo.yaml");
+
+        let initial_yaml = r#"
+name: rest-notes-demo
+tenant: default
+routers:
+  - server: notes-svc
+    prefix: /gateway/notes
+servers:
+  - name: notes-svc
+    description: v1
+    allowedTools: []
+"#;
+        std::fs::write(&original_path, initial_yaml).unwrap();
+
+        let store = DiskStore::open(&dir).await.expect("open DiskStore");
+        let mut cfg = store
+            .get("default", "rest-notes-demo")
+            .await
+            .unwrap()
+            .expect("initial config present");
+        cfg.servers[0].description = "v2-updated".to_string();
+        store.update(cfg, "admin").await.expect("update config");
+
+        // Must overwrite original non-canonical file without creating duplicate default__rest-notes-demo.yaml.
+        assert!(!canonical_path.exists());
+        assert!(original_path.exists());
+
+        // Touch file mtime/disk scan check: re-reading via list() & get() must retain v2-updated.
+        let reloaded = store
+            .get("default", "rest-notes-demo")
+            .await
+            .unwrap()
+            .expect("updated config present");
+        assert_eq!(reloaded.servers[0].description, "v2-updated");
+
+        let listed = store.list(Some("default")).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].servers[0].description, "v2-updated");
+
+        // Delete removes the tracked non-canonical file permanently.
+        store
+            .delete("default", "rest-notes-demo", "admin")
+            .await
+            .expect("delete config");
+        assert!(!original_path.exists());
+        assert!(store.get("default", "rest-notes-demo").await.unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

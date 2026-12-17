@@ -12,7 +12,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::error::CoreError;
-use crate::protocol::{JsonRpcRequest, JsonRpcResponse, PROTOCOL_VERSION};
+use crate::protocol::{JsonRpcRequest, JsonRpcResponse, PROTOCOL_VERSION, UpstreamProbeData};
 
 struct StdioProcess {
     child: Child,
@@ -36,11 +36,13 @@ impl StdioPool {
 
     fn key_for(cfg: &MCPServerConfig) -> String {
         let env_sig: Vec<String> = cfg.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let cfg_sig: Vec<String> = cfg.config.iter().map(|(k, v)| format!("{k}={v}")).collect();
         format!(
-            "{}:{}|args={:?}|env={}",
+            "{}:{}|args={:?}|cfg={}|env={}",
             cfg.name,
             cfg.command.as_deref().unwrap_or(""),
             cfg.args,
+            cfg_sig.join(";"),
             env_sig.join(";")
         )
     }
@@ -48,6 +50,8 @@ impl StdioPool {
     fn is_ephemeral(cfg: &MCPServerConfig) -> bool {
         cfg.policy.eq_ignore_ascii_case("onDemand")
             || cfg.env.values().any(|v| v.contains(".Request"))
+            || cfg.config.values().any(|v| v.contains(".Request"))
+            || cfg.args.iter().any(|a| a.contains(".Request"))
     }
 
     /// Pre-spawns STDIO servers configured with `policy: onStart`, stops removed/changed
@@ -185,6 +189,88 @@ impl StdioPool {
             }
         }
     }
+
+    /// Reads upstream `initialize.result.instructions` for a STDIO server (best-effort;
+    /// reuses pooled process when `onStart` / non-ephemeral, or cleans up ephemeral process).
+    pub async fn upstream_init_instructions(
+        &self,
+        cfg: &MCPServerConfig,
+        incoming_req: Option<&RequestWrapper>,
+    ) -> Result<Option<String>, CoreError> {
+        if Self::is_ephemeral(cfg) {
+            let mut proc = spawn_and_init_stdio(cfg, incoming_req).await?;
+            let inst = extract_init_instructions(proc.init_result.as_ref());
+            let _ = proc.child.kill().await;
+            return Ok(inst);
+        }
+
+        let key = Self::key_for(cfg);
+        let proc_lock = {
+            let guard = self.procs.read().await;
+            guard.get(&key).cloned()
+        };
+        let proc_lock = match proc_lock {
+            Some(p) => p,
+            None => {
+                let spawned = Arc::new(Mutex::new(spawn_and_init_stdio(cfg, incoming_req).await?));
+                let mut guard = self.procs.write().await;
+                guard.entry(key.clone()).or_insert(spawned).clone()
+            }
+        };
+        let proc = proc_lock.lock().await;
+        Ok(extract_init_instructions(proc.init_result.as_ref()))
+    }
+
+    /// Spawns a fresh isolated STDIO process, executes `initialize` + `tools/list`,
+    /// terminates the child process immediately, and returns raw upstream metadata/tools.
+    pub async fn probe_once(&self, cfg: &MCPServerConfig) -> Result<UpstreamProbeData, CoreError> {
+        let mut proc = spawn_and_init_stdio(cfg, None).await?;
+        let upstream_instructions = extract_init_instructions(proc.init_result.as_ref());
+        let server_info = proc
+            .init_result
+            .as_ref()
+            .and_then(|r| r.get("serverInfo"))
+            .cloned();
+
+        let tools_req = JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(json!("__gateway_probe_tools__")),
+            method: "tools/list".into(),
+            params: Some(json!({})),
+        };
+        let res = send_and_read(&mut proc, &tools_req).await;
+        let _ = proc.child.kill().await;
+        let resp = res?;
+        if let Some(err) = resp.error {
+            return Err(CoreError::Upstream(format!(
+                "stdio tools/list failed: {} ({})",
+                err.message, err.code
+            )));
+        }
+        let tools = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.get("tools"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        Ok(UpstreamProbeData {
+            tools,
+            upstream_instructions,
+            server_info,
+            warnings: Vec::new(),
+        })
+    }
+}
+
+fn extract_init_instructions(init_result: Option<&Value>) -> Option<String> {
+    init_result?
+        .get("instructions")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 async fn write_json_line<T: serde::Serialize>(proc: &mut StdioProcess, payload: &T) -> Result<(), CoreError> {
@@ -286,16 +372,30 @@ fn spawn_stdio(cfg: &MCPServerConfig, incoming_req: Option<&RequestWrapper>) -> 
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CoreError::BadRequest(format!("stdio server '{}' missing command", cfg.name)))?;
 
-    let mut cmd = Command::new(cmd_name);
-    cmd.args(&cfg.args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-
     let mut ctx = TemplateContext::new();
     if let Some(req) = incoming_req {
         ctx.request = req.clone();
     }
+    if !cfg.config.is_empty() {
+        let mut rendered_cfg = std::collections::BTreeMap::new();
+        for (k, v) in &cfg.config {
+            rendered_cfg.insert(k.clone(), render_template(v, &ctx)?);
+        }
+        ctx.config = rendered_cfg;
+    }
+
+    let mut rendered_args = Vec::with_capacity(cfg.args.len());
+    for arg in &cfg.args {
+        rendered_args.push(render_template(arg, &ctx)?);
+    }
+
+    let mut cmd = Command::new(cmd_name);
+    cmd.args(&rendered_args)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+
     for (k, v) in &cfg.env {
         let rendered = render_template(v, &ctx)?;
         cmd.env(k, rendered);

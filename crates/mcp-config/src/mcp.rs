@@ -46,8 +46,10 @@ impl MCPConfig {
     }
 
     /// Normalizes `auth.benlai_claims` and, for each JWT router with `benlai_claims: true`,
-    /// injects the 7 Benlai Claim template headers ONLY into the tools belonging to that router's
-    /// server (`servers[].allowed_tools`) or that router's HTTP MCP server (`mcp_servers[]`).
+    /// injects the 7 Benlai Claim templates ONLY into that router's target server:
+    /// - REST `servers[].allowed_tools`: injected into `tools[].headers`
+    /// - HTTP/SSE `mcp_servers[]`: injected into `headers`
+    /// - STDIO `mcp_servers[]`: injected into `args` as `--<key>={{.Request.Claims.<key>}}`
     pub fn apply_benlai_claim_headers(&mut self) {
         let mut enabled_servers: HashSet<String> = HashSet::new();
         for router in &mut self.routers {
@@ -80,11 +82,22 @@ impl MCPConfig {
             }
         }
         for ms in &mut self.mcp_servers {
-            if enabled_servers.contains(&ms.name)
-                && matches!(ms.server_type.as_str(), "sse" | "streamable-http")
-            {
+            if !enabled_servers.contains(&ms.name) {
+                continue;
+            }
+            if matches!(ms.server_type.as_str(), "sse" | "streamable-http") {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
                     ms.headers.insert((*k).to_string(), (*v).to_string());
+                }
+            } else if ms.server_type == "stdio" {
+                for (k, v) in BENLAI_CLAIM_HEADERS {
+                    let prefix = format!("--{k}=");
+                    let arg_val = format!("--{k}={v}");
+                    if let Some(existing) = ms.args.iter_mut().find(|a| a.starts_with(&prefix)) {
+                        *existing = arg_val;
+                    } else {
+                        ms.args.push(arg_val);
+                    }
                 }
             }
         }
@@ -111,27 +124,7 @@ impl MCPConfig {
             if !server_names.insert(ms.name.as_str()) {
                 return Err(ConfigError::Validation(format!("duplicate mcpServer name: {}", ms.name)));
             }
-            match ms.server_type.as_str() {
-                "stdio" if ms.command.as_deref().unwrap_or("").is_empty() => {
-                    return Err(ConfigError::Validation(format!(
-                        "stdio mcpServer '{}' requires command",
-                        ms.name
-                    )));
-                }
-                "sse" | "streamable-http" if ms.url.as_deref().unwrap_or("").is_empty() => {
-                    return Err(ConfigError::Validation(format!(
-                        "{} mcpServer '{}' requires url",
-                        ms.server_type, ms.name
-                    )));
-                }
-                "stdio" | "sse" | "streamable-http" => {}
-                other => {
-                    return Err(ConfigError::Validation(format!(
-                        "unsupported mcpServer type '{}' for '{}'",
-                        other, ms.name
-                    )));
-                }
-            }
+            ms.validate()?;
         }
 
         for r in &self.routers {
@@ -284,6 +277,8 @@ pub struct ServerConfig {
     pub description: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_tools: Vec<String>,
     #[serde(
@@ -324,12 +319,33 @@ pub struct ToolConfig {
     pub meta: Option<BTreeMap<String, Value>>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolOverrideConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MCPServerConfig {
     #[serde(rename = "type")]
     pub server_type: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -352,6 +368,222 @@ pub struct MCPServerConfig {
     pub policy: String,
     #[serde(default)]
     pub preinstalled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tool_overrides: BTreeMap<String, ToolOverrideConfig>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_string_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub config: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<ProxyConfig>,
+}
+
+impl MCPServerConfig {
+    /// Validate an upstream proxy MCP server definition independently (used both by
+    /// `MCPConfig::validate` and design-time `POST /api/mcp/servers/probe`).
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        match self.server_type.as_str() {
+            "stdio" if self.command.as_deref().unwrap_or("").trim().is_empty() => {
+                return Err(ConfigError::Validation(format!(
+                    "stdio mcpServer '{}' requires command",
+                    self.name
+                )));
+            }
+            "sse" | "streamable-http" if self.url.as_deref().unwrap_or("").trim().is_empty() => {
+                return Err(ConfigError::Validation(format!(
+                    "{} mcpServer '{}' requires url",
+                    self.server_type, self.name
+                )));
+            }
+            "stdio" | "sse" | "streamable-http" => {}
+            other => {
+                return Err(ConfigError::Validation(format!(
+                    "unsupported mcpServer type '{}' for '{}'",
+                    other, self.name
+                )));
+            }
+        }
+
+        if let Some(mode) = &self.instructions_mode {
+            let trimmed = mode.trim();
+            if !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case("replace")
+                && !trimmed.eq_ignore_ascii_case("append")
+            {
+                return Err(ConfigError::Validation(format!(
+                    "mcpServer '{}' has invalid instructionsMode '{}' (expected 'replace' or 'append')",
+                    self.name, mode
+                )));
+            }
+        }
+
+        if let Some(proxy) = &self.proxy {
+            if self.server_type == "stdio" {
+                return Err(ConfigError::Validation(format!(
+                    "stdio mcpServer '{}' cannot configure proxy",
+                    self.name
+                )));
+            }
+            if proxy.host.trim().is_empty() || proxy.port == 0 {
+                return Err(ConfigError::Validation(format!(
+                    "mcpServer '{}' proxy requires non-empty host and port > 0",
+                    self.name
+                )));
+            }
+            let ptype = proxy.proxy_type.trim().to_ascii_lowercase();
+            if !matches!(ptype.as_str(), "" | "http" | "https" | "socks5" | "socks5h") {
+                return Err(ConfigError::Validation(format!(
+                    "mcpServer '{}' has unsupported proxy type '{}'",
+                    self.name, proxy.proxy_type
+                )));
+            }
+        }
+
+        if let Some(allowed) = &self.allowed_tools {
+            for entry in allowed {
+                if entry.trim().is_empty() {
+                    return Err(ConfigError::Validation(format!(
+                        "mcpServer '{}' allowedTools contains empty tool name",
+                        self.name
+                    )));
+                }
+            }
+        }
+
+        for (tool_name, ov) in &self.tool_overrides {
+            if tool_name.trim().is_empty() {
+                return Err(ConfigError::Validation(format!(
+                    "mcpServer '{}' toolOverrides contains empty tool name key",
+                    self.name
+                )));
+            }
+            if let Some(schema) = &ov.input_schema
+                && !schema.is_object()
+            {
+                return Err(ConfigError::Validation(format!(
+                    "mcpServer '{}' toolOverrides['{}'].inputSchema must be a JSON object",
+                    self.name, tool_name
+                )));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Returns whether `tool_name` is permitted by `allowed_tools` (`None` permits all).
+    pub fn is_tool_allowed(&self, tool_name: &str) -> bool {
+        match &self.allowed_tools {
+            None => true,
+            Some(allowed) => allowed.iter().any(|n| n == tool_name),
+        }
+    }
+
+    /// Applies configured `tool_overrides` onto a single tool JSON object from `tools/list`.
+    pub fn apply_tool_override(&self, tool: &mut Value) {
+        let Some(name) = tool.get("name").and_then(Value::as_str).map(ToOwned::to_owned) else {
+            return;
+        };
+        let Some(ov) = self.tool_overrides.get(&name) else {
+            return;
+        };
+        let Some(obj) = tool.as_object_mut() else {
+            return;
+        };
+
+        if let Some(desc) = &ov.description {
+            obj.insert("description".to_string(), Value::String(desc.clone()));
+        }
+        if let Some(schema) = &ov.input_schema {
+            obj.insert("inputSchema".to_string(), schema.clone());
+        }
+        merge_json_object(obj, "annotations", ov.annotations.as_ref());
+        merge_json_object(obj, "_meta", ov.meta.as_ref());
+    }
+
+    /// Filters and overrides an upstream `tools/list` array according to `allowed_tools` and `tool_overrides`.
+    pub fn apply_tools_list_policy(&self, tools: &mut Vec<Value>) {
+        if self.allowed_tools.is_some() {
+            tools.retain(|item| {
+                item.get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| self.is_tool_allowed(name))
+            });
+        }
+        for item in tools.iter_mut() {
+            self.apply_tool_override(item);
+        }
+    }
+
+    /// Merges configured `tool_overrides[tool_name].meta` into a `tools/call` result's `_meta`.
+    pub fn apply_tool_call_meta(&self, tool_name: &str, result: &mut Value) {
+        let Some(ov) = self.tool_overrides.get(tool_name) else {
+            return;
+        };
+        if let Some(obj) = result.as_object_mut() {
+            merge_json_object(obj, "_meta", ov.meta.as_ref());
+        }
+    }
+
+    /// Computes a deterministic 64-bit FNV-1a hex fingerprint over upstream connection settings
+    /// so cached Streamable/SSE connections invalidate automatically on hot reload.
+    pub fn upstream_fingerprint(&self) -> String {
+        let bytes = serde_json::to_vec(&(
+            &self.server_type,
+            &self.url,
+            &self.command,
+            &self.args,
+            &self.proxy,
+            &self.config,
+            &self.headers,
+            &self.env,
+        ))
+        .unwrap_or_default();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    }
+
+    /// Returns true if any `config`, `env`, `args`, `headers`, or `url` field references `.Request`.
+    pub fn uses_request_templates(&self) -> bool {
+        self.config.values().any(|v| v.contains(".Request"))
+            || self.env.values().any(|v| v.contains(".Request"))
+            || self.args.iter().any(|a| a.contains(".Request"))
+            || self.headers.values().any(|v| v.contains(".Request"))
+            || self.url.as_deref().is_some_and(|u| u.contains(".Request"))
+    }
+}
+
+fn merge_json_object(
+    target: &mut Map<String, Value>,
+    field: &str,
+    patch: Option<&BTreeMap<String, Value>>,
+) {
+    let Some(patch) = patch.filter(|m| !m.is_empty()) else {
+        return;
+    };
+    let mut merged = match target.get(field) {
+        Some(Value::Object(existing)) => existing.clone(),
+        _ => Map::new(),
+    };
+    for (k, v) in patch {
+        if v.is_null() {
+            merged.remove(k);
+        } else {
+            merged.insert(k.clone(), v.clone());
+        }
+    }
+    if merged.is_empty() {
+        target.remove(field);
+    } else {
+        target.insert(field.to_string(), Value::Object(merged));
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

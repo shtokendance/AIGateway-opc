@@ -508,9 +508,15 @@ export function GatewayManager() {
     return (mcpservers || []).filter((s) => {
       const nameMatch = s.name?.toLowerCase().includes(q);
       const descMatch = s.servers?.some((sc) => sc.description?.toLowerCase().includes(q));
+      const mcpMatch = s.mcpServers?.some(
+        (ms) =>
+          ms.name?.toLowerCase().includes(q) ||
+          ms.description?.toLowerCase().includes(q) ||
+          ms.allowedTools?.some((toolName) => toolName.toLowerCase().includes(q)),
+      );
       const routerMatch = s.routers?.some((r) => r.prefix?.toLowerCase().includes(q) || r.server?.toLowerCase().includes(q));
       const toolMatch = s.tools?.some((tl) => (tl as import('@/types/gateway').ToolConfig).name?.toLowerCase().includes(q));
-      return nameMatch || descMatch || routerMatch || toolMatch;
+      return nameMatch || descMatch || mcpMatch || routerMatch || toolMatch;
     });
   }, [mcpservers, searchQuery]);
 
@@ -519,7 +525,10 @@ export function GatewayManager() {
   const totalTools = (mcpservers || []).reduce((acc, s) => acc + (s.tools?.length || 0), 0);
 
   const totalEnabledTools = (mcpservers || []).reduce(
-    (acc, s) => acc + (s.servers || []).reduce((sum, sc) => sum + (sc.allowedTools?.length || 0), 0),
+    (acc, s) =>
+      acc +
+      (s.servers || []).reduce((sum, sc) => sum + (sc.allowedTools?.length || 0), 0) +
+      (s.mcpServers || []).reduce((sum, ms) => sum + (ms.allowedTools?.length || 0), 0),
     0
   );
   const currentTenantObj = tenants.find((tn) => tn.name === selectedTenant);
@@ -668,10 +677,23 @@ export function GatewayManager() {
           <div className="grid cards">
             {filteredServers.map((server) => {
               const sc = server.servers?.[0] as ServerConfig | undefined;
+              const ms0 = server.mcpServers?.[0];
+              const hasRestServer = (server.servers || []).length > 0;
+              const displayVersion = sc?.version || ms0?.version;
+              const displayDescription = sc?.description || ms0?.description;
               const enabledTools = sc?.allowedTools ?? [];
               const allTools = (server.tools || []) as import('@/types/gateway').ToolConfig[];
-              const previewTools = enabledTools.slice(0, 5);
-              const extraToolsCount = Math.max(0, enabledTools.length - previewTools.length);
+              const mcpAllowedTools = (server.mcpServers || []).flatMap((m) => m.allowedTools || []);
+              const mcpHasWhitelist = (server.mcpServers || []).some((m) => m.allowedTools !== undefined);
+              const mcpOverrideCount = (server.mcpServers || []).reduce(
+                (acc, m) => acc + Object.keys(m.toolOverrides || {}).length,
+                0,
+              );
+              const previewTools = (hasRestServer ? enabledTools : mcpAllowedTools).slice(0, 5);
+              const extraToolsCount = Math.max(
+                0,
+                (hasRestServer ? enabledTools : mcpAllowedTools).length - previewTools.length,
+              );
 
               return (
                 <section
@@ -683,7 +705,7 @@ export function GatewayManager() {
                     <div style={{ marginRight: 'auto', minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <h2 style={{ marginRight: 0 }}>{server.name}</h2>
-                        {sc?.version && <span className="chip">{sc.version}</span>}
+                        {displayVersion && <span className="chip">{displayVersion}</span>}
                         {server.tenant && (
                           <button
                             type="button"
@@ -740,9 +762,9 @@ export function GatewayManager() {
                     </div>
                   </div>
 
-                  {sc?.description ? (
+                  {displayDescription ? (
                     <p style={{ color: 'var(--ink-2)', fontSize: '13px' }} className="line-clamp-2">
-                      {sc.description}
+                      {displayDescription}
                     </p>
                   ) : (
                     <p style={{ color: 'var(--muted)', fontSize: '13px' }}>
@@ -826,7 +848,11 @@ export function GatewayManager() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
                       <span style={{ fontWeight: 600, color: 'var(--ink-2)' }}>
-                        {t('gateway.tools')} ({enabledTools.length} / {allTools.length})
+                        {hasRestServer
+                          ? `${t('gateway.tools')} (${enabledTools.length} / ${allTools.length})`
+                          : mcpHasWhitelist
+                            ? `${t('gateway.tools')} (${mcpAllowedTools.length})`
+                            : `${t('gateway.tools')} (${t('gateway.expose_all_tools', '全部上游工具')})`}
                       </span>
                       <button
                         type="button"
@@ -865,6 +891,12 @@ export function GatewayManager() {
                             +{extraToolsCount}
                           </button>
                         )}
+                      </div>
+                    ) : !hasRestServer && mcpOverrideCount > 0 ? (
+                      <div className="chips">
+                        <span className="chip accent">
+                          {mcpOverrideCount} {t('gateway.tool_overridden', '已覆盖')}
+                        </span>
                       </div>
                     ) : (
                       <span style={{ color: 'var(--muted)', fontSize: '12px' }}>—</span>
@@ -920,21 +952,30 @@ export function GatewayManager() {
                 </tr>
               </thead>
               <tbody>
-                {filteredServers.map((server) => (
+                {filteredServers.map((server) => {
+                  const tableVersion = server.servers?.[0]?.version || server.mcpServers?.[0]?.version;
+                  const tableDescription = server.servers?.[0]?.description || server.mcpServers?.[0]?.description;
+                  const hasRestServer = (server.servers || []).length > 0;
+                  const totalAllowedTools = (server.servers || []).reduce((sum, s) => sum + (s.allowedTools?.length || 0), 0);
+                  const totalTools = server.tools?.length || 0;
+                  const mcpAllowedCount = (server.mcpServers || []).reduce((sum, m) => sum + (m.allowedTools?.length || 0), 0);
+                  const mcpHasWhitelist = (server.mcpServers || []).some((m) => m.allowedTools !== undefined);
+
+                  return (
                   <tr key={`${server.tenant}-${server.name}`}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <strong>{server.name}</strong>
-                        {server.servers?.[0]?.version && (
-                          <span className="chip">{server.servers[0].version}</span>
+                        {tableVersion && (
+                          <span className="chip">{tableVersion}</span>
                         )}
                       </div>
                       {server.tenant && <span className="sub">{server.tenant}</span>}
                     </td>
                     <td>
-                      {server.servers && server.servers.length > 0 ? (
+                      {tableDescription ? (
                         <div className="line-clamp-2">
-                          {server.servers[0].description}
+                          {tableDescription}
                         </div>
                       ) : (
                         <span style={{ color: 'var(--muted)' }}>{t('gateway.no_description')}</span>
@@ -962,11 +1003,11 @@ export function GatewayManager() {
                           setIsToolsModalOpen(true);
                         }}
                       >
-                        {(() => {
-                          const totalAllowedTools = (server.servers || []).reduce((sum, s) => sum + (s.allowedTools?.length || 0), 0);
-                          const totalTools = server.tools?.length || 0;
-                          return `${totalAllowedTools} ${t('gateway.enabled')} / ${totalTools} ${t('gateway.total')}`;
-                        })()}
+                        {hasRestServer
+                          ? `${totalAllowedTools} ${t('gateway.enabled')} / ${totalTools} ${t('gateway.total')}`
+                          : mcpHasWhitelist
+                            ? `${mcpAllowedCount} ${t('gateway.enabled')}`
+                            : t('gateway.expose_all_tools', '全部上游工具')}
                         <LocalIcon icon="lucide:external-link" width={13} height={13} />
                       </button>
                     </td>
@@ -1010,7 +1051,8 @@ export function GatewayManager() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                );
+                })}
               </tbody>
             </table>
           </div>
@@ -1240,50 +1282,123 @@ export function GatewayManager() {
                 </button>
               </div>
 
-              {currentModalServer.servers && currentModalServer.servers.length > 0 && (
-                <div className="stack">
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
-                      {t('gateway.enabled_tools')} ({(currentModalServer.servers[0].allowedTools ?? []).length})
-                    </div>
-                    <div className="chips">
-                      {(currentModalServer.servers[0].allowedTools ?? []).map((tool: string) => (
-                        <button
-                          key={tool}
-                          type="button"
-                          className="chip good clickable"
-                          onClick={() => handleCopyToClipboard(tool)}
-                          title={`${t('common.copy')} ${tool}`}
-                        >
-                          {tool}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div style={{ paddingTop: '12px', borderTop: '1px solid var(--grid)' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
-                      {t('gateway.all_tools')} ({(currentModalServer.tools || []).length})
-                    </div>
-                    <div className="chips">
-                      {(currentModalServer.tools || []).map((tool) => {
-                        const toolConfig = tool as import('@/types/gateway').ToolConfig;
-                        return (
+              <div className="stack">
+                {currentModalServer.servers && currentModalServer.servers.length > 0 && (
+                  <>
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+                        {t('gateway.enabled_tools')} ({(currentModalServer.servers[0].allowedTools ?? []).length})
+                      </div>
+                      <div className="chips">
+                        {(currentModalServer.servers[0].allowedTools ?? []).map((tool: string) => (
                           <button
-                            key={toolConfig.name}
+                            key={tool}
                             type="button"
-                            className="chip clickable"
-                            onClick={() => handleCopyToClipboard(toolConfig.name)}
-                            title={`${t('common.copy')} ${toolConfig.name}`}
+                            className="chip good clickable"
+                            onClick={() => handleCopyToClipboard(tool)}
+                            title={`${t('common.copy')} ${tool}`}
                           >
-                            {toolConfig.name}
+                            {tool}
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
+
+                    <div style={{ paddingTop: '12px', borderTop: '1px solid var(--grid)' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+                        {t('gateway.all_tools')} ({(currentModalServer.tools || []).length})
+                      </div>
+                      <div className="chips">
+                        {(currentModalServer.tools || []).map((tool) => {
+                          const toolConfig = tool as import('@/types/gateway').ToolConfig;
+                          return (
+                            <button
+                              key={toolConfig.name}
+                              type="button"
+                              className="chip clickable"
+                              onClick={() => handleCopyToClipboard(toolConfig.name)}
+                              title={`${t('common.copy')} ${toolConfig.name}`}
+                            >
+                              {toolConfig.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {currentModalServer.mcpServers && currentModalServer.mcpServers.length > 0 && (
+                  <div className="stack" style={{ gap: '10px' }}>
+                    {currentModalServer.mcpServers.map((ms, idx) => {
+                      const overrideEntries = Object.entries(ms.toolOverrides || {});
+                      return (
+                        <section key={`${ms.name}-${idx}`} className="card">
+                          <div className="card-head" style={{ marginBottom: '8px' }}>
+                            <strong>{ms.name}</strong>
+                            <span className="chip">{ms.type}</span>
+                            <span className="chip accent">
+                              {ms.allowedTools !== undefined
+                                ? `${t('gateway.whitelist_only', '仅允许白名单')} (${ms.allowedTools.length})`
+                                : t('gateway.expose_all_tools', '全部上游工具')}
+                            </span>
+                          </div>
+
+                          {ms.allowedTools !== undefined && (
+                            <div style={{ marginBottom: overrideEntries.length > 0 ? '10px' : 0 }}>
+                              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)', marginBottom: '6px' }}>
+                                {t('gateway.allowed_tools')} ({ms.allowedTools.length})
+                              </div>
+                              {ms.allowedTools.length > 0 ? (
+                                <div className="chips">
+                                  {ms.allowedTools.map((toolName) => (
+                                    <button
+                                      key={toolName}
+                                      type="button"
+                                      className="chip good clickable"
+                                      onClick={() => handleCopyToClipboard(toolName)}
+                                    >
+                                      {toolName}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>—</span>
+                              )}
+                            </div>
+                          )}
+
+                          {overrideEntries.length > 0 && (
+                            <div>
+                              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)', marginBottom: '6px' }}>
+                                {t('gateway.tool_overridden', '已覆盖')} ({overrideEntries.length})
+                              </div>
+                              <div className="chips">
+                                {overrideEntries.map(([toolName, ov]) => {
+                                  const parts = [
+                                    ov.description ? 'description' : null,
+                                    ov.inputSchema ? 'inputSchema' : null,
+                                    ov.annotations ? 'annotations' : null,
+                                    ov.meta ? '_meta' : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(', ');
+                                  return (
+                                    <span key={toolName} className="chip accent">
+                                      <code>{toolName}</code>
+                                      {parts && <span style={{ color: 'var(--muted)' }}>({parts})</span>}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               <div className="dialog-actions">
                 <button type="button" className="primary" onClick={() => setIsToolsModalOpen(false)}>

@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use crate::executor::HttpExecutor;
+use crate::executor::{HttpExecutor, ProxyUpstreamOptions};
 use crate::jwt::verify_tenant_jwt;
 use crate::metrics::GatewayMetrics;
 use crate::oauth::OAuthStore;
@@ -1120,6 +1120,11 @@ async fn execute_rpc(
     // (`unla/internal/core/streamable.go:407-460, 560-600`).
     let outcome = match rpc.method.as_str() {
         "server/discover" => {
+            let instructions = resolve_service_instructions(state, ep, &req_wrap)
+                .await
+                .unwrap_or_else(|| {
+                    "MCP gateway exposing configured tools, prompts, and resources.".to_string()
+                });
             let mut meta = Map::new();
             meta.insert(
                 META_SERVER_INFO.to_string(),
@@ -1135,7 +1140,7 @@ async fn execute_rpc(
                     "supportedVersions": [PROTOCOL_VERSION_20260728],
                     "capabilities": server_capabilities(),
                     "_meta": Value::Object(meta),
-                    "instructions": "MCP gateway exposing configured tools, prompts, and resources.",
+                    "instructions": instructions,
                     "ttlMs": 60_000,
                     "cacheScope": "private"
                 }),
@@ -1151,6 +1156,9 @@ async fn execute_rpc(
                     JsonRpcResponse::err(id, ERR_INVALID_PARAMS, "invalid initialize parameters"),
                 )
             } else {
+                let instructions = resolve_service_instructions(state, ep, &req_wrap)
+                    .await
+                    .unwrap_or_default();
                 RpcOutcome::Ok(JsonRpcResponse::ok(
                     id,
                     json!({
@@ -1160,7 +1168,7 @@ async fn execute_rpc(
                             "name": APP_NAME,
                             "version": env!("CARGO_PKG_VERSION")
                         },
-                        "instructions": ""
+                        "instructions": instructions
                     }),
                 ))
             }
@@ -1186,6 +1194,14 @@ async fn execute_rpc(
                 match call_proxy_upstream(state, ep, ms, rpc, &req_wrap).await {
                     Ok(mut resp) => {
                         resp.id = id;
+                        if let Some(tools) = resp
+                            .result
+                            .as_mut()
+                            .and_then(|r| r.get_mut("tools"))
+                            .and_then(Value::as_array_mut)
+                        {
+                            ms.apply_tools_list_policy(tools);
+                        }
                         RpcOutcome::Ok(resp)
                     }
                     Err(_) => RpcOutcome::ProtocolErr(
@@ -1285,23 +1301,38 @@ async fn execute_rpc(
                     }
                 }
                 EndpointTarget::ProxyServer(ms) => {
-                    match call_proxy_upstream(state, ep, ms, rpc, &req_wrap).await {
-                        Ok(mut resp) => {
-                            resp.id = id;
-                            (resp.error.is_none(), RpcOutcome::Ok(resp))
-                        }
-                        Err(e) => {
-                            let mut err_res = CallToolResult::text(format!("Error: {e}"), true);
-                            if modern {
-                                modernize_call_tool_result(&mut err_res);
+                    if !ms.is_tool_allowed(tool_name) {
+                        (
+                            false,
+                            RpcOutcome::ProtocolErr(
+                                StatusCode::NOT_FOUND,
+                                JsonRpcResponse::err(id, ERR_METHOD_NOT_FOUND, "Tool not found"),
+                            ),
+                        )
+                    } else {
+                        match call_proxy_upstream(state, ep, ms, rpc, &req_wrap).await {
+                            Ok(mut resp) => {
+                                resp.id = id;
+                                if resp.error.is_none()
+                                    && let Some(res_val) = resp.result.as_mut()
+                                {
+                                    ms.apply_tool_call_meta(tool_name, res_val);
+                                }
+                                (resp.error.is_none(), RpcOutcome::Ok(resp))
                             }
-                            (
-                                false,
-                                RpcOutcome::Ok(JsonRpcResponse::ok(
-                                    id,
-                                    serde_json::to_value(err_res).unwrap_or(Value::Null),
-                                )),
-                            )
+                            Err(e) => {
+                                let mut err_res = CallToolResult::text(format!("Error: {e}"), true);
+                                if modern {
+                                    modernize_call_tool_result(&mut err_res);
+                                }
+                                (
+                                    false,
+                                    RpcOutcome::Ok(JsonRpcResponse::ok(
+                                        id,
+                                        serde_json::to_value(err_res).unwrap_or(Value::Null),
+                                    )),
+                                )
+                            }
                         }
                     }
                 }
@@ -1444,6 +1475,86 @@ async fn execute_rpc(
     outcome
 }
 
+fn proxy_server_key(ep: &ResolvedEndpoint, ms: &mcp_config::mcp::MCPServerConfig) -> String {
+    format!(
+        "{}:{}:{}:{}",
+        ep.tenant,
+        ep.config_name,
+        ms.name,
+        ms.upstream_fingerprint()
+    )
+}
+
+async fn resolve_service_instructions(
+    state: &GatewayAppState,
+    ep: &ResolvedEndpoint,
+    req_wrap: &RequestWrapper,
+) -> Option<String> {
+    match &ep.target {
+        EndpointTarget::RestServer { server, .. } => server
+            .instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
+        EndpointTarget::ProxyServer(ms) => {
+            let configured = ms
+                .instructions
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let append_mode = ms
+                .instructions_mode
+                .as_deref()
+                .is_some_and(|m| m.eq_ignore_ascii_case("append"));
+            if configured.is_some() && !append_mode {
+                return configured.map(ToOwned::to_owned);
+            }
+            let upstream = fetch_upstream_instructions(state, ep, ms, req_wrap).await;
+            if append_mode {
+                match (upstream, configured) {
+                    (Some(up), Some(cfg)) => Some(format!("{up}\n\n{cfg}")),
+                    (Some(up), None) => Some(up),
+                    (None, Some(cfg)) => Some(cfg.to_string()),
+                    (None, None) => None,
+                }
+            } else {
+                upstream
+            }
+        }
+    }
+}
+
+async fn fetch_upstream_instructions(
+    state: &GatewayAppState,
+    ep: &ResolvedEndpoint,
+    ms: &mcp_config::mcp::MCPServerConfig,
+    req_wrap: &RequestWrapper,
+) -> Option<String> {
+    if ms.server_type == "stdio" {
+        state
+            .stdio
+            .upstream_init_instructions(ms, Some(req_wrap))
+            .await
+            .ok()
+            .flatten()
+    } else {
+        let url = ms.url.as_deref()?;
+        let key = proxy_server_key(ep, ms);
+        let opts = ProxyUpstreamOptions {
+            server_config: Some(&ms.config),
+            configured_headers: Some(&ms.headers),
+            proxy: ms.proxy.as_ref(),
+        };
+        state
+            .executor
+            .upstream_init_instructions(&ms.server_type, &key, url, Some(req_wrap), &opts)
+            .await
+            .ok()
+            .flatten()
+    }
+}
+
 async fn call_proxy_upstream(
     state: &GatewayAppState,
     ep: &ResolvedEndpoint,
@@ -1451,27 +1562,30 @@ async fn call_proxy_upstream(
     rpc: &JsonRpcRequest,
     req_wrap: &RequestWrapper,
 ) -> Result<JsonRpcResponse, crate::error::CoreError> {
-    let key = format!("{}:{}:{}", ep.tenant, ep.config_name, ms.name);
+    let key = proxy_server_key(ep, ms);
     if ms.server_type == "stdio" {
         state.stdio.call_with_request(ms, rpc, Some(req_wrap)).await
-    } else if ms.server_type == "sse" {
-        let url = ms
-            .url
-            .as_deref()
-            .ok_or_else(|| crate::error::CoreError::Internal("proxy server missing url".into()))?;
-        state
-            .executor
-            .proxy_mcp_sse_with_headers(&key, url, rpc, Some(req_wrap), Some(&ms.headers))
-            .await
     } else {
         let url = ms
             .url
             .as_deref()
             .ok_or_else(|| crate::error::CoreError::Internal("proxy server missing url".into()))?;
-        state
-            .executor
-            .proxy_mcp_streamable_with_headers(&key, url, rpc, Some(req_wrap), Some(&ms.headers))
-            .await
+        let opts = ProxyUpstreamOptions {
+            server_config: Some(&ms.config),
+            configured_headers: Some(&ms.headers),
+            proxy: ms.proxy.as_ref(),
+        };
+        if ms.server_type == "sse" {
+            state
+                .executor
+                .proxy_mcp_sse_with_options(&key, url, rpc, Some(req_wrap), &opts)
+                .await
+        } else {
+            state
+                .executor
+                .proxy_mcp_streamable_with_options(&key, url, rpc, Some(req_wrap), &opts)
+                .await
+        }
     }
 }
 
@@ -1643,6 +1757,7 @@ mod tests {
                 version: String::new(),
                 allowed_tools: vec!["t1".into()],
                 config: BTreeMap::new(),
+                ..Default::default()
             }],
             tools: vec![ToolConfig {
                 name: "t1".into(),

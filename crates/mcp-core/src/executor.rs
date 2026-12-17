@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flate2::read::{DeflateDecoder, GzDecoder, ZlibDecoder};
 use mcp_config::app::{ForwardConfig, TraceCaptureConfig};
-use mcp_config::mcp::{ProxyConfig, ServerConfig, ToolConfig};
+use mcp_config::mcp::{MCPServerConfig, ProxyConfig, ServerConfig, ToolConfig};
 use mcp_template::context::{
     RequestWrapper, canonical_header_key, normalize_json_string_values, preprocess_response_data,
 };
@@ -36,13 +36,31 @@ impl Injector for ReqwestHeaderInjector<'_> {
 
 use crate::acl::InternalNetworkAcl;
 use crate::error::CoreError;
-use crate::protocol::{CallToolResult, ContentItem, JsonRpcRequest, JsonRpcResponse, PROTOCOL_VERSION};
+use crate::protocol::{
+    CallToolResult, ContentItem, JsonRpcRequest, JsonRpcResponse, PROTOCOL_VERSION, UpstreamProbeData,
+};
+
+/// Optional per-upstream configuration overrides passed when proxying SSE or Streamable HTTP MCP servers.
+#[derive(Debug, Clone, Default)]
+pub struct ProxyUpstreamOptions<'a> {
+    pub server_config: Option<&'a BTreeMap<String, String>>,
+    pub configured_headers: Option<&'a BTreeMap<String, String>>,
+    pub proxy: Option<&'a ProxyConfig>,
+}
 
 struct SseUpstreamConn {
     post_url: String,
+    rpc_client: reqwest::Client,
     pending: Arc<Mutex<HashMap<String, oneshot::Sender<JsonRpcResponse>>>>,
     alive: Arc<std::sync::atomic::AtomicBool>,
     init_result: Option<Value>,
+    abort_handle: tokio::task::AbortHandle,
+}
+
+impl Drop for SseUpstreamConn {
+    fn drop(&mut self) {
+        self.abort_handle.abort();
+    }
 }
 
 #[derive(Clone, Default)]
@@ -56,10 +74,12 @@ struct UpstreamStreamableSession {
 #[derive(Clone)]
 pub struct HttpExecutor {
     client: reqwest::Client,
+    sse_client: reqwest::Client,
     acl: InternalNetworkAcl,
     forward: ForwardConfig,
     trace_capture: TraceCaptureConfig,
     proxy_clients: Arc<RwLock<HashMap<String, reqwest::Client>>>,
+    sse_proxy_clients: Arc<RwLock<HashMap<String, reqwest::Client>>>,
     streamable_sessions: Arc<RwLock<HashMap<String, UpstreamStreamableSession>>>,
     streamable_init_lock: Arc<Mutex<()>>,
     sse_upstreams: Arc<Mutex<HashMap<String, Arc<SseUpstreamConn>>>>,
@@ -90,15 +110,105 @@ impl HttpExecutor {
         let client = builder
             .build()
             .map_err(|e| CoreError::Internal(format!("failed to build reqwest client: {e}")))?;
+        let mut sse_builder = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .user_agent(concat!("bl-mcp-gateway/", env!("CARGO_PKG_VERSION")));
+        if acl.enabled {
+            sse_builder = sse_builder.redirect(reqwest::redirect::Policy::none());
+        }
+        let sse_client = sse_builder
+            .build()
+            .map_err(|e| CoreError::Internal(format!("failed to build sse reqwest client: {e}")))?;
         Ok(Self {
             client,
+            sse_client,
             acl,
             forward,
             trace_capture,
             proxy_clients: Arc::new(RwLock::new(HashMap::new())),
+            sse_proxy_clients: Arc::new(RwLock::new(HashMap::new())),
             streamable_sessions: Arc::new(RwLock::new(HashMap::new())),
             streamable_init_lock: Arc::new(Mutex::new(())),
             sse_upstreams: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+
+    async fn client_for_upstream(
+        &self,
+        target_url: &str,
+        proxy: Option<&ProxyConfig>,
+        streaming: bool,
+    ) -> Result<reqwest::Client, CoreError> {
+        if let Some(p) = proxy {
+            let scheme = {
+                let trimmed = p.proxy_type.trim();
+                if trimmed.is_empty() { "http" } else { trimmed }
+            };
+            let proxy_url = format!("{scheme}://{}:{}", p.host.trim(), p.port);
+            self.acl.check_url_async(&proxy_url).await?;
+            self.acl.check_url(target_url)?;
+            if self.acl.enabled {
+                match self.acl.resolve_and_check_async(target_url).await {
+                    Ok(_) => {}
+                    Err(CoreError::ForbiddenAcl(msg)) => return Err(CoreError::ForbiddenAcl(msg)),
+                    Err(CoreError::BadRequest(msg)) => return Err(CoreError::BadRequest(msg)),
+                    Err(CoreError::Upstream(_)) => {
+                        // Proxy-only target hostnames may only resolve on the proxy side.
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            let cache = if streaming {
+                &self.sse_proxy_clients
+            } else {
+                &self.proxy_clients
+            };
+            {
+                let guard = cache.read().await;
+                if let Some(c) = guard.get(&proxy_url) {
+                    return Ok(c.clone());
+                }
+            }
+            let rp = reqwest::Proxy::all(&proxy_url)
+                .map_err(|e| CoreError::BadRequest(format!("invalid proxy '{proxy_url}': {e}")))?;
+            let mut b = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .proxy(rp)
+                .user_agent(concat!("bl-mcp-gateway/", env!("CARGO_PKG_VERSION")));
+            if !streaming {
+                b = b.timeout(Duration::from_secs(60));
+            }
+            if self.acl.enabled {
+                b = b.redirect(reqwest::redirect::Policy::none());
+            }
+            let built = b
+                .build()
+                .map_err(|e| CoreError::Internal(format!("failed to build proxy client: {e}")))?;
+            cache.write().await.insert(proxy_url, built.clone());
+            return Ok(built);
+        }
+
+        let pinned_dns = self.acl.resolve_and_check_async(target_url).await?;
+        if let Some((host, addr)) = pinned_dns {
+            let mut b = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve(&host, addr)
+                .user_agent(concat!("bl-mcp-gateway/", env!("CARGO_PKG_VERSION")));
+            if !streaming {
+                b = b.timeout(Duration::from_secs(60));
+            }
+            return b
+                .build()
+                .map_err(|e| CoreError::Internal(format!("failed to build dns-pinned client: {e}")));
+        }
+
+        Ok(if streaming {
+            self.sse_client.clone()
+        } else {
+            self.client.clone()
         })
     }
 
@@ -522,8 +632,37 @@ impl HttpExecutor {
         Ok(res)
     }
 
+    fn build_proxy_template_context(
+        incoming_req: Option<&RequestWrapper>,
+        server_config: Option<&BTreeMap<String, String>>,
+    ) -> Result<TemplateContext, CoreError> {
+        let mut ctx = TemplateContext::new();
+        if let Some(req) = incoming_req {
+            ctx.request = req.clone();
+        }
+        if let Some(cfg) = server_config
+            && !cfg.is_empty()
+        {
+            let mut rendered = BTreeMap::new();
+            for (k, v) in cfg {
+                rendered.insert(k.clone(), render_template(v, &ctx)?);
+            }
+            ctx.config = rendered;
+        }
+        Ok(ctx)
+    }
+
+    fn render_proxy_url(raw_url: &str, ctx: &TemplateContext) -> Result<String, CoreError> {
+        if raw_url.contains("{{") {
+            Ok(render_template(raw_url, ctx)?)
+        } else {
+            Ok(raw_url.to_string())
+        }
+    }
+
     fn build_proxy_forward_headers(
         &self,
+        ctx: &TemplateContext,
         incoming_req: Option<&RequestWrapper>,
         configured_headers: Option<&BTreeMap<String, String>>,
     ) -> Result<HeaderMap, CoreError> {
@@ -541,12 +680,8 @@ impl HttpExecutor {
         if let Some(cfg_hdrs) = configured_headers
             && !cfg_hdrs.is_empty()
         {
-            let mut ctx = TemplateContext::new();
-            if let Some(req) = incoming_req {
-                ctx.request = req.clone();
-            }
             for (k, tmpl) in cfg_hdrs {
-                let rendered = render_template(tmpl, &ctx)?;
+                let rendered = render_template(tmpl, ctx)?;
                 if let Ok(hn) = HeaderName::from_bytes(k.as_bytes()) {
                     // Strip any client-supplied copy first to prevent header spoofing.
                     out.remove(&hn);
@@ -562,8 +697,14 @@ impl HttpExecutor {
     }
 
     pub async fn proxy_mcp_http(&self, upstream_url: &str, rpc: &JsonRpcRequest) -> Result<JsonRpcResponse, CoreError> {
-        self.proxy_mcp_streamable_with_headers(upstream_url, upstream_url, rpc, None, None)
-            .await
+        self.proxy_mcp_streamable_with_options(
+            upstream_url,
+            upstream_url,
+            rpc,
+            None,
+            &ProxyUpstreamOptions::default(),
+        )
+        .await
     }
 
     pub async fn proxy_mcp_streamable(
@@ -572,8 +713,14 @@ impl HttpExecutor {
         upstream_url: &str,
         rpc: &JsonRpcRequest,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.proxy_mcp_streamable_with_headers(server_key, upstream_url, rpc, None, None)
-            .await
+        self.proxy_mcp_streamable_with_options(
+            server_key,
+            upstream_url,
+            rpc,
+            None,
+            &ProxyUpstreamOptions::default(),
+        )
+        .await
     }
 
     pub async fn proxy_mcp_streamable_with_request(
@@ -583,8 +730,14 @@ impl HttpExecutor {
         rpc: &JsonRpcRequest,
         incoming_req: Option<&RequestWrapper>,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.proxy_mcp_streamable_with_headers(server_key, upstream_url, rpc, incoming_req, None)
-            .await
+        self.proxy_mcp_streamable_with_options(
+            server_key,
+            upstream_url,
+            rpc,
+            incoming_req,
+            &ProxyUpstreamOptions::default(),
+        )
+        .await
     }
 
     pub async fn proxy_mcp_streamable_with_headers(
@@ -595,12 +748,35 @@ impl HttpExecutor {
         incoming_req: Option<&RequestWrapper>,
         configured_headers: Option<&BTreeMap<String, String>>,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.acl.check_url_async(upstream_url).await?;
-        let fwd_headers = self.build_proxy_forward_headers(incoming_req, configured_headers)?;
+        self.proxy_mcp_streamable_with_options(
+            server_key,
+            upstream_url,
+            rpc,
+            incoming_req,
+            &ProxyUpstreamOptions {
+                configured_headers,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    pub async fn proxy_mcp_streamable_with_options(
+        &self,
+        server_key: &str,
+        upstream_url: &str,
+        rpc: &JsonRpcRequest,
+        incoming_req: Option<&RequestWrapper>,
+        opts: &ProxyUpstreamOptions<'_>,
+    ) -> Result<JsonRpcResponse, CoreError> {
+        let ctx = Self::build_proxy_template_context(incoming_req, opts.server_config)?;
+        let resolved_url = Self::render_proxy_url(upstream_url, &ctx)?;
+        let fwd_headers = self.build_proxy_forward_headers(&ctx, incoming_req, opts.configured_headers)?;
+        let rpc_client = self.client_for_upstream(&resolved_url, opts.proxy, false).await?;
 
         // Ensure upstream Streamable HTTP MCP server completed initialize + notifications/initialized handshake.
         let session = self
-            .ensure_streamable_initialized(server_key, upstream_url, &fwd_headers)
+            .ensure_streamable_initialized(&rpc_client, server_key, &resolved_url, &fwd_headers)
             .await?;
 
         if rpc.method == "initialize"
@@ -610,7 +786,14 @@ impl HttpExecutor {
         }
 
         match self
-            .send_streamable_rpc(server_key, upstream_url, rpc, &fwd_headers, session.session_id.as_deref())
+            .send_streamable_rpc(
+                &rpc_client,
+                server_key,
+                &resolved_url,
+                rpc,
+                &fwd_headers,
+                session.session_id.as_deref(),
+            )
             .await
         {
             Ok(resp) => Ok(resp),
@@ -619,12 +802,13 @@ impl HttpExecutor {
                 // re-handshake once, and retry the RPC transparently.
                 self.streamable_sessions.write().await.remove(server_key);
                 let refreshed = self
-                    .ensure_streamable_initialized(server_key, upstream_url, &fwd_headers)
+                    .ensure_streamable_initialized(&rpc_client, server_key, &resolved_url, &fwd_headers)
                     .await
                     .map_err(|_| first_err)?;
                 self.send_streamable_rpc(
+                    &rpc_client,
                     server_key,
-                    upstream_url,
+                    &resolved_url,
                     rpc,
                     &fwd_headers,
                     refreshed.session_id.as_deref(),
@@ -636,6 +820,7 @@ impl HttpExecutor {
 
     async fn ensure_streamable_initialized(
         &self,
+        client: &reqwest::Client,
         server_key: &str,
         upstream_url: &str,
         fwd_headers: &HeaderMap,
@@ -667,7 +852,7 @@ impl HttpExecutor {
             })),
         };
         let init_resp = self
-            .send_streamable_rpc(server_key, upstream_url, &init_req, fwd_headers, None)
+            .send_streamable_rpc(client, server_key, upstream_url, &init_req, fwd_headers, None)
             .await?;
         if let Some(err) = init_resp.error {
             return Err(CoreError::Upstream(format!(
@@ -690,8 +875,7 @@ impl HttpExecutor {
             method: "notifications/initialized".into(),
             params: None,
         };
-        let mut nreq = self
-            .client
+        let mut nreq = client
             .post(upstream_url)
             .headers(fwd_headers.clone())
             .header(CONTENT_TYPE, "application/json")
@@ -713,16 +897,14 @@ impl HttpExecutor {
         Ok(sess)
     }
 
-    async fn send_streamable_rpc(
-        &self,
-        server_key: &str,
+    async fn post_streamable_rpc_raw(
+        client: &reqwest::Client,
         upstream_url: &str,
         rpc: &JsonRpcRequest,
         fwd_headers: &HeaderMap,
         session_id: Option<&str>,
-    ) -> Result<JsonRpcResponse, CoreError> {
-        let mut req = self
-            .client
+    ) -> Result<(JsonRpcResponse, Option<String>), CoreError> {
+        let mut req = client
             .post(upstream_url)
             .headers(fwd_headers.clone())
             .header(CONTENT_TYPE, "application/json")
@@ -738,11 +920,11 @@ impl HttpExecutor {
             .await
             .map_err(|e| CoreError::Upstream(format!("upstream mcp proxy error: {e}")))?;
 
-        if let Some(sid) = resp.headers().get("Mcp-Session-Id").and_then(|v| v.to_str().ok()) {
-            let mut guard = self.streamable_sessions.write().await;
-            let entry = guard.entry(server_key.to_string()).or_default();
-            entry.session_id = Some(sid.to_string());
-        }
+        let new_sid = resp
+            .headers()
+            .get("Mcp-Session-Id")
+            .and_then(|v| v.to_str().ok())
+            .map(ToOwned::to_owned);
 
         if !resp.status().is_success() {
             return Err(CoreError::Upstream(format!(
@@ -767,15 +949,36 @@ impl HttpExecutor {
                 if let Some(data) = line.strip_prefix("data:").map(str::trim)
                     && let Ok(parsed) = serde_json::from_str::<JsonRpcResponse>(data)
                 {
-                    return Ok(parsed);
+                    return Ok((parsed, new_sid));
                 }
             }
             return Err(CoreError::Upstream("no json-rpc response in sse stream".into()));
         }
 
-        resp.json::<JsonRpcResponse>()
+        let parsed = resp
+            .json::<JsonRpcResponse>()
             .await
-            .map_err(|e| CoreError::Upstream(format!("invalid upstream json-rpc response: {e}")))
+            .map_err(|e| CoreError::Upstream(format!("invalid upstream json-rpc response: {e}")))?;
+        Ok((parsed, new_sid))
+    }
+
+    async fn send_streamable_rpc(
+        &self,
+        client: &reqwest::Client,
+        server_key: &str,
+        upstream_url: &str,
+        rpc: &JsonRpcRequest,
+        fwd_headers: &HeaderMap,
+        session_id: Option<&str>,
+    ) -> Result<JsonRpcResponse, CoreError> {
+        let (parsed, new_sid) =
+            Self::post_streamable_rpc_raw(client, upstream_url, rpc, fwd_headers, session_id).await?;
+        if let Some(sid) = new_sid {
+            let mut guard = self.streamable_sessions.write().await;
+            let entry = guard.entry(server_key.to_string()).or_default();
+            entry.session_id = Some(sid);
+        }
+        Ok(parsed)
     }
 
     pub async fn proxy_mcp_sse(
@@ -784,7 +987,8 @@ impl HttpExecutor {
         sse_url: &str,
         rpc: &JsonRpcRequest,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.proxy_mcp_sse_with_headers(server_key, sse_url, rpc, None, None).await
+        self.proxy_mcp_sse_with_options(server_key, sse_url, rpc, None, &ProxyUpstreamOptions::default())
+            .await
     }
 
     pub async fn proxy_mcp_sse_with_request(
@@ -794,8 +998,14 @@ impl HttpExecutor {
         rpc: &JsonRpcRequest,
         incoming_req: Option<&RequestWrapper>,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.proxy_mcp_sse_with_headers(server_key, sse_url, rpc, incoming_req, None)
-            .await
+        self.proxy_mcp_sse_with_options(
+            server_key,
+            sse_url,
+            rpc,
+            incoming_req,
+            &ProxyUpstreamOptions::default(),
+        )
+        .await
     }
 
     pub async fn proxy_mcp_sse_with_headers(
@@ -806,9 +1016,34 @@ impl HttpExecutor {
         incoming_req: Option<&RequestWrapper>,
         configured_headers: Option<&BTreeMap<String, String>>,
     ) -> Result<JsonRpcResponse, CoreError> {
-        self.acl.check_url_async(sse_url).await?;
-        let fwd_headers = self.build_proxy_forward_headers(incoming_req, configured_headers)?;
-        let conn = self.get_or_connect_sse(server_key, sse_url, &fwd_headers).await?;
+        self.proxy_mcp_sse_with_options(
+            server_key,
+            sse_url,
+            rpc,
+            incoming_req,
+            &ProxyUpstreamOptions {
+                configured_headers,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    pub async fn proxy_mcp_sse_with_options(
+        &self,
+        server_key: &str,
+        sse_url: &str,
+        rpc: &JsonRpcRequest,
+        incoming_req: Option<&RequestWrapper>,
+        opts: &ProxyUpstreamOptions<'_>,
+    ) -> Result<JsonRpcResponse, CoreError> {
+        let ctx = Self::build_proxy_template_context(incoming_req, opts.server_config)?;
+        let resolved_url = Self::render_proxy_url(sse_url, &ctx)?;
+        let fwd_headers = self.build_proxy_forward_headers(&ctx, incoming_req, opts.configured_headers)?;
+        let sse_client = self.client_for_upstream(&resolved_url, opts.proxy, true).await?;
+        let conn = self
+            .get_or_connect_sse(&sse_client, server_key, &resolved_url, &fwd_headers, opts.proxy)
+            .await?;
 
         if rpc.method == "initialize"
             && let Some(cached) = conn.init_result.clone()
@@ -833,8 +1068,8 @@ impl HttpExecutor {
         let (tx, rx) = oneshot::channel();
         conn.pending.lock().await.insert(rpc_id_key.clone(), tx);
 
-        let post_resp = self
-            .client
+        let post_resp = conn
+            .rpc_client
             .post(&conn.post_url)
             .headers(fwd_headers.clone())
             .header(CONTENT_TYPE, "application/json")
@@ -871,21 +1106,14 @@ impl HttpExecutor {
             .map_err(|_| CoreError::Upstream("upstream sse stream closed".into()))
     }
 
-    async fn get_or_connect_sse(
+    async fn connect_raw_sse(
         &self,
-        server_key: &str,
+        sse_client: &reqwest::Client,
         sse_url: &str,
         fwd_headers: &HeaderMap,
-    ) -> Result<Arc<SseUpstreamConn>, CoreError> {
-        let mut guard = self.sse_upstreams.lock().await;
-        if let Some(existing) = guard.get(server_key)
-            && existing.alive.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            return Ok(existing.clone());
-        }
-
-        let mut resp = self
-            .client
+        proxy: Option<&ProxyConfig>,
+    ) -> Result<SseUpstreamConn, CoreError> {
+        let mut resp = sse_client
             .get(sse_url)
             .headers(fwd_headers.clone())
             .header(ACCEPT, "text/event-stream")
@@ -938,13 +1166,14 @@ impl HttpExecutor {
         }
 
         let post_url = post_url.ok_or_else(|| CoreError::Upstream("upstream sse did not emit endpoint".into()))?;
+        let rpc_client = self.client_for_upstream(&post_url, proxy, false).await?;
         let pending: Arc<Mutex<HashMap<String, oneshot::Sender<JsonRpcResponse>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
 
         let pending_bg = pending.clone();
         let alive_bg = alive.clone();
-        tokio::spawn(async move {
+        let join = tokio::spawn(async move {
             let mut ev_name = String::new();
             let mut ev_data = String::new();
             while let Ok(Some(bytes)) = resp.chunk().await {
@@ -979,9 +1208,11 @@ impl HttpExecutor {
 
         let mut conn = SseUpstreamConn {
             post_url,
+            rpc_client,
             pending,
             alive,
             init_result: None,
+            abort_handle: join.abort_handle(),
         };
 
         // Perform automatic MCP initialize + notifications/initialized handshake over SSE
@@ -1013,8 +1244,8 @@ impl HttpExecutor {
             method: "notifications/initialized".into(),
             params: None,
         };
-        let _ = self
-            .client
+        let _ = conn
+            .rpc_client
             .post(&conn.post_url)
             .headers(fwd_headers.clone())
             .header(CONTENT_TYPE, "application/json")
@@ -1022,9 +1253,225 @@ impl HttpExecutor {
             .send()
             .await;
 
-        let conn = Arc::new(conn);
+        Ok(conn)
+    }
+
+    async fn get_or_connect_sse(
+        &self,
+        sse_client: &reqwest::Client,
+        server_key: &str,
+        sse_url: &str,
+        fwd_headers: &HeaderMap,
+        proxy: Option<&ProxyConfig>,
+    ) -> Result<Arc<SseUpstreamConn>, CoreError> {
+        let mut guard = self.sse_upstreams.lock().await;
+        if let Some(existing) = guard.get(server_key)
+            && existing.alive.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Ok(existing.clone());
+        }
+
+        let conn = Arc::new(
+            self.connect_raw_sse(sse_client, sse_url, fwd_headers, proxy)
+                .await?,
+        );
         guard.insert(server_key.to_string(), conn.clone());
         Ok(conn)
+    }
+
+    /// Ensures the upstream HTTP/SSE session has completed `initialize` and returns its
+    /// non-empty `instructions` string if provided by the upstream server.
+    pub async fn upstream_init_instructions(
+        &self,
+        server_type: &str,
+        server_key: &str,
+        upstream_url: &str,
+        incoming_req: Option<&RequestWrapper>,
+        opts: &ProxyUpstreamOptions<'_>,
+    ) -> Result<Option<String>, CoreError> {
+        let ctx = Self::build_proxy_template_context(incoming_req, opts.server_config)?;
+        let resolved_url = Self::render_proxy_url(upstream_url, &ctx)?;
+        let fwd_headers = self.build_proxy_forward_headers(&ctx, incoming_req, opts.configured_headers)?;
+
+        let init_result = if server_type == "sse" {
+            let sse_client = self.client_for_upstream(&resolved_url, opts.proxy, true).await?;
+            let conn = self
+                .get_or_connect_sse(&sse_client, server_key, &resolved_url, &fwd_headers, opts.proxy)
+                .await?;
+            conn.init_result.clone()
+        } else {
+            let rpc_client = self.client_for_upstream(&resolved_url, opts.proxy, false).await?;
+            let session = self
+                .ensure_streamable_initialized(&rpc_client, server_key, &resolved_url, &fwd_headers)
+                .await?;
+            session.init_result
+        };
+
+        Ok(init_result
+            .as_ref()
+            .and_then(|r| r.get("instructions"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned))
+    }
+
+    /// Performs an isolated, one-shot probe against an HTTP/SSE MCP server (`initialize` + `tools/list`)
+    /// without polluting `streamable_sessions` or `sse_upstreams`.
+    pub async fn probe_mcp_upstream(&self, ms: &MCPServerConfig) -> Result<UpstreamProbeData, CoreError> {
+        let raw_url = ms
+            .url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+            .ok_or_else(|| CoreError::BadRequest(format!("{} mcpServer '{}' missing url", ms.server_type, ms.name)))?;
+        let ctx = Self::build_proxy_template_context(None, Some(&ms.config))?;
+        let resolved_url = Self::render_proxy_url(raw_url, &ctx)?;
+        let fwd_headers = self.build_proxy_forward_headers(&ctx, None, Some(&ms.headers))?;
+
+        let tools_req = JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(json!("__gateway_probe_tools__")),
+            method: "tools/list".into(),
+            params: Some(json!({})),
+        };
+
+        match ms.server_type.as_str() {
+            "streamable-http" => {
+                let rpc_client = self.client_for_upstream(&resolved_url, ms.proxy.as_ref(), false).await?;
+                let init_req = JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: Some(json!("__gateway_probe_init__")),
+                    method: "initialize".into(),
+                    params: Some(json!({
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "capabilities": {},
+                        "clientInfo": {
+                            "name": "mcp-gateway",
+                            "version": env!("CARGO_PKG_VERSION")
+                        }
+                    })),
+                };
+                let (init_resp, sid) =
+                    Self::post_streamable_rpc_raw(&rpc_client, &resolved_url, &init_req, &fwd_headers, None).await?;
+                if let Some(err) = init_resp.error {
+                    return Err(CoreError::Upstream(format!(
+                        "upstream streamable initialize failed: {} ({})",
+                        err.message, err.code
+                    )));
+                }
+
+                let notif = JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: None,
+                    method: "notifications/initialized".into(),
+                    params: None,
+                };
+                let mut nreq = rpc_client
+                    .post(&resolved_url)
+                    .headers(fwd_headers.clone())
+                    .header(CONTENT_TYPE, "application/json")
+                    .header(ACCEPT, "application/json, text/event-stream");
+                if let Some(ref s) = sid {
+                    nreq = nreq.header("Mcp-Session-Id", s);
+                }
+                let _ = nreq.json(&notif).send().await;
+
+                let (tools_resp, _) = Self::post_streamable_rpc_raw(
+                    &rpc_client,
+                    &resolved_url,
+                    &tools_req,
+                    &fwd_headers,
+                    sid.as_deref(),
+                )
+                .await?;
+
+                if let Some(ref s) = sid {
+                    let _ = rpc_client
+                        .delete(&resolved_url)
+                        .headers(fwd_headers.clone())
+                        .header("Mcp-Session-Id", s)
+                        .send()
+                        .await;
+                }
+
+                if let Some(err) = tools_resp.error {
+                    return Err(CoreError::Upstream(format!(
+                        "upstream tools/list failed: {} ({})",
+                        err.message, err.code
+                    )));
+                }
+                let tools = tools_resp
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("tools"))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let upstream_instructions = init_resp
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("instructions"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let server_info = init_resp
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("serverInfo"))
+                    .cloned();
+
+                Ok(UpstreamProbeData {
+                    tools,
+                    upstream_instructions,
+                    server_info,
+                    warnings: Vec::new(),
+                })
+            }
+            "sse" => {
+                let sse_client = self.client_for_upstream(&resolved_url, ms.proxy.as_ref(), true).await?;
+                let conn = self
+                    .connect_raw_sse(&sse_client, &resolved_url, &fwd_headers, ms.proxy.as_ref())
+                    .await?;
+                let tools_resp = self.send_sse_rpc(&conn, &tools_req, &fwd_headers).await?;
+                if let Some(err) = tools_resp.error {
+                    return Err(CoreError::Upstream(format!(
+                        "upstream tools/list failed: {} ({})",
+                        err.message, err.code
+                    )));
+                }
+                let tools = tools_resp
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("tools"))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let upstream_instructions = conn
+                    .init_result
+                    .as_ref()
+                    .and_then(|r| r.get("instructions"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let server_info = conn
+                    .init_result
+                    .as_ref()
+                    .and_then(|r| r.get("serverInfo"))
+                    .cloned();
+                // Dropping `conn` here aborts the temporary SSE reader task immediately.
+                Ok(UpstreamProbeData {
+                    tools,
+                    upstream_instructions,
+                    server_info,
+                    warnings: Vec::new(),
+                })
+            }
+            other => Err(CoreError::BadRequest(format!(
+                "unsupported http/sse mcpServer type '{other}' for probe"
+            ))),
+        }
     }
 }
 

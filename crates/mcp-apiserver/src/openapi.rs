@@ -382,6 +382,7 @@ pub fn import_openapi_spec_with_options(
             name: resolved_name,
             description: resolved_description,
             version: resolved_version,
+            instructions: None,
             allowed_tools: allowed,
             config: server_cfg,
         }],

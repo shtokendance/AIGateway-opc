@@ -167,9 +167,9 @@ const fetchRuntimeConfig = async () => {
     <React.StrictMode>
       <HeroUIProvider>
         <ToastProvider placement="bottom-right" />
-        <main className="text-foreground bg-background h-screen overflow-hidden">
+        <div className="min-h-screen text-foreground bg-background">
           <App />
-        </main>
+        </div>
       </HeroUIProvider>
     </React.StrictMode>
   );
