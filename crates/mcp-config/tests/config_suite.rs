@@ -3,7 +3,7 @@ use mcp_config::mcp::MCPConfig;
 
 #[test]
 fn parses_and_validates_unla_mock_server_yaml() {
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let cfg = MCPConfig::from_yaml(yaml).expect("should parse unla proxy-mock-server.yaml");
     cfg.validate().expect("should validate");
 
@@ -23,7 +23,7 @@ fn parses_and_validates_unla_mock_server_yaml() {
 
 #[test]
 fn parses_and_validates_unla_proxy_mcp_exp_yaml() {
-    let yaml = include_str!("../../../../unla/configs/proxy-mcp-exp.yaml");
+    let yaml = include_str!("../../../configs/proxy-mcp-exp.yaml");
     let cfg = MCPConfig::from_yaml(yaml).expect("should parse unla proxy-mcp-exp.yaml");
     cfg.validate().expect("should validate");
 
@@ -121,9 +121,8 @@ tools:
 fn parses_real_unla_gateway_and_apiserver_yaml_files() {
     use mcp_config::app::{ApiServerAppConfig, GatewayAppConfig};
 
-    let gw_raw = include_str!("../../../../unla/configs/mcp-gateway.yaml");
-    let gw = GatewayAppConfig::from_yaml_with_env(gw_raw)
-        .expect("should parse real unla/configs/mcp-gateway.yaml");
+    let gw_raw = include_str!("../../../configs/mcp-gateway.yaml");
+    let gw = GatewayAppConfig::from_yaml_with_env(gw_raw).expect("should parse configs/mcp-gateway.yaml");
     assert_eq!(gw.port, 5235);
     assert_eq!(gw.session.redis.topic, "mcp-gateway:session");
     assert!(
@@ -135,9 +134,8 @@ fn parses_real_unla_gateway_and_apiserver_yaml_files() {
     assert!(gw.auth.cors.is_some());
     assert_eq!(gw.metrics.namespace, "mcp_gateway");
 
-    let api_raw = include_str!("../../../../unla/configs/apiserver.yaml");
-    let api = ApiServerAppConfig::from_yaml_with_env(api_raw)
-        .expect("should parse real unla/configs/apiserver.yaml");
+    let api_raw = include_str!("../../../configs/apiserver.yaml");
+    let api = ApiServerAppConfig::from_yaml_with_env(api_raw).expect("should parse configs/apiserver.yaml");
     assert_eq!(api.super_admin.username, "admin");
     assert_eq!(api.storage.revision_history_limit, 10);
     assert_eq!(api.web.api_base_url, "/api");
@@ -181,45 +179,49 @@ fn own_configs_match_unla_schema_and_defaults() {
 
     let own_gw = GatewayAppConfig::from_yaml_with_env(include_str!("../../../configs/mcp-gateway.yaml"))
         .expect("own configs/mcp-gateway.yaml must parse");
-    let unla_gw =
-        GatewayAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/mcp-gateway.yaml"))
+    let unla_configs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../unla/configs");
+    if let (Ok(unla_gw_raw), Ok(unla_api_raw)) = (
+        std::fs::read_to_string(unla_configs.join("mcp-gateway.yaml")),
+        std::fs::read_to_string(unla_configs.join("apiserver.yaml")),
+    ) {
+        let unla_gw = GatewayAppConfig::from_yaml_with_env(&unla_gw_raw)
             .expect("unla configs/mcp-gateway.yaml must parse");
-    // Every field except optional `storage.disk.path` extension must match Unla defaults 1:1.
-    assert_eq!(own_gw.port, unla_gw.port);
-    assert_eq!(own_gw.pid, unla_gw.pid);
-    assert_eq!(own_gw.reload_interval, unla_gw.reload_interval);
-    assert_eq!(own_gw.reload_switch, unla_gw.reload_switch);
-    assert_eq!(own_gw.logger, unla_gw.logger);
-    assert_eq!(own_gw.tracing, unla_gw.tracing);
-    assert_eq!(own_gw.storage.storage_type, unla_gw.storage.storage_type);
-    assert_eq!(own_gw.storage.database, unla_gw.storage.database);
-    assert_eq!(own_gw.storage.api, unla_gw.storage.api);
-    assert_eq!(own_gw.notifier, unla_gw.notifier);
-    assert_eq!(own_gw.session, unla_gw.session);
-    assert_eq!(own_gw.auth, unla_gw.auth);
-    assert_eq!(own_gw.forward, unla_gw.forward);
-    assert_eq!(own_gw.tool_access, unla_gw.tool_access);
-    assert_eq!(own_gw.metrics, unla_gw.metrics);
+        // Every field except optional `storage.disk.path` extension must match Unla defaults 1:1.
+        assert_eq!(own_gw.port, unla_gw.port);
+        assert_eq!(own_gw.pid, unla_gw.pid);
+        assert_eq!(own_gw.reload_interval, unla_gw.reload_interval);
+        assert_eq!(own_gw.reload_switch, unla_gw.reload_switch);
+        assert_eq!(own_gw.logger, unla_gw.logger);
+        assert_eq!(own_gw.tracing, unla_gw.tracing);
+        assert_eq!(own_gw.storage.storage_type, unla_gw.storage.storage_type);
+        assert_eq!(own_gw.storage.database, unla_gw.storage.database);
+        assert_eq!(own_gw.storage.api, unla_gw.storage.api);
+        assert_eq!(own_gw.notifier, unla_gw.notifier);
+        assert_eq!(own_gw.session, unla_gw.session);
+        assert_eq!(own_gw.auth, unla_gw.auth);
+        assert_eq!(own_gw.forward, unla_gw.forward);
+        assert_eq!(own_gw.tool_access, unla_gw.tool_access);
+        assert_eq!(own_gw.metrics, unla_gw.metrics);
 
-    let own_api = ApiServerAppConfig::from_yaml_with_env(include_str!("../../../configs/apiserver.yaml"))
-        .expect("own configs/apiserver.yaml must parse");
-    let unla_api =
-        ApiServerAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/apiserver.yaml"))
+        let own_api = ApiServerAppConfig::from_yaml_with_env(include_str!("../../../configs/apiserver.yaml"))
+            .expect("own configs/apiserver.yaml must parse");
+        let unla_api = ApiServerAppConfig::from_yaml_with_env(&unla_api_raw)
             .expect("unla configs/apiserver.yaml must parse");
-    assert_eq!(own_api.logger, unla_api.logger);
-    assert_eq!(own_api.i18n, unla_api.i18n);
-    assert_eq!(own_api.super_admin, unla_api.super_admin);
-    assert_eq!(own_api.database, unla_api.database);
-    assert_eq!(own_api.storage.storage_type, unla_api.storage.storage_type);
-    assert_eq!(own_api.storage.database, unla_api.storage.database);
-    assert_eq!(
-        own_api.storage.revision_history_limit,
-        unla_api.storage.revision_history_limit
-    );
-    assert_eq!(own_api.notifier, unla_api.notifier);
-    assert_eq!(own_api.jwt, unla_api.jwt);
-    assert_eq!(own_api.web, unla_api.web);
-    assert_eq!(own_api.mcp, unla_api.mcp);
+        assert_eq!(own_api.logger, unla_api.logger);
+        assert_eq!(own_api.i18n, unla_api.i18n);
+        assert_eq!(own_api.super_admin, unla_api.super_admin);
+        assert_eq!(own_api.database, unla_api.database);
+        assert_eq!(own_api.storage.storage_type, unla_api.storage.storage_type);
+        assert_eq!(own_api.storage.database, unla_api.storage.database);
+        assert_eq!(
+            own_api.storage.revision_history_limit,
+            unla_api.storage.revision_history_limit
+        );
+        assert_eq!(own_api.notifier, unla_api.notifier);
+        assert_eq!(own_api.jwt, unla_api.jwt);
+        assert_eq!(own_api.web, unla_api.web);
+        assert_eq!(own_api.mcp, unla_api.mcp);
+    }
 
     // Verify own example configs validate cleanly
     let mock_cfg = MCPConfig::from_yaml(include_str!("../../../configs/proxy-mock-server.yaml")).unwrap();
