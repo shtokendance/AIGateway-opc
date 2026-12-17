@@ -649,6 +649,8 @@ tenant: acme
 routers:
   - server: acme-svc
     prefix: /acme/api
+    auth:
+      mode: jwt
 servers:
   - name: acme-svc
     allowedTools: []
@@ -799,7 +801,8 @@ servers:
         401
     );
 
-    // 4. Clearing `jwtSecretKey: ""` disables tenant-level JWT auth immediately
+    // 4. Clearing `jwtSecretKey: ""` on an explicit `mode: jwt` route fails closed (401);
+    // switching the router to `mode: none` disables tenant-level JWT auth immediately.
     let upd_clear: Value = client
         .put(format!("{base}/api/auth/tenants"))
         .bearer_auth(admin_jwt)
@@ -812,6 +815,29 @@ servers:
         .unwrap();
     assert_eq!(upd_clear["data"]["hasJwtSecret"], false);
     assert_eq!(upd_clear["data"]["jwtSecretKey"], "");
+    assert_eq!(
+        client
+            .post(format!("{base}/acme/api/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-session-id", &sid)
+            .json(&call_req)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+
+    let public_yaml = acme_yaml.replace("mode: jwt", "mode: none");
+    let upd_public = client
+        .put(format!("{base}/api/mcp/configs"))
+        .bearer_auth(admin_jwt)
+        .header("content-type", "application/yaml")
+        .body(public_yaml)
+        .send()
+        .await
+        .unwrap();
+    assert!(upd_public.status().is_success());
     assert_ne!(
         client
             .post(format!("{base}/acme/api/mcp"))
