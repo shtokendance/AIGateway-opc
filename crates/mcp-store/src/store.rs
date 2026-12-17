@@ -40,7 +40,11 @@ pub trait ConfigStore: Send + Sync {
     fn create(&self, cfg: MCPConfig, actor: &str) -> BoxFuture<'_, Result<(), StoreError>>;
     fn update(&self, cfg: MCPConfig, actor: &str) -> BoxFuture<'_, Result<(), StoreError>>;
     fn delete(&self, tenant: &str, name: &str, actor: &str) -> BoxFuture<'_, Result<(), StoreError>>;
-    fn list_versions(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>>;
+    fn list_versions(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>>;
     fn activate_version(
         &self,
         tenant: &str,
@@ -108,7 +112,7 @@ impl MemoryStore {
         let key = (tenant_or_default(&cfg.tenant), cfg.name.clone());
         cfg.tenant = key.0.clone();
         let created_ts = cfg.created_at.clone().unwrap_or_else(|| fallback_ts.clone());
-        let updated_ts = cfg.updated_at.clone().unwrap_or_else(|| fallback_ts);
+        let updated_ts = cfg.updated_at.clone().unwrap_or(fallback_ts);
         cfg.created_at = Some(created_ts.clone());
         cfg.updated_at = Some(updated_ts.clone());
 
@@ -214,7 +218,12 @@ impl ConfigStore for MemoryStore {
                     .versions
                     .get(&key)
                     .and_then(|v| v.iter().min_by_key(|x| x.version))
-                    .and_then(|v| v.content.created_at.clone().or_else(|| Some(v.created_at.clone())));
+                    .and_then(|v| {
+                        v.content
+                            .created_at
+                            .clone()
+                            .or_else(|| Some(v.created_at.clone()))
+                    });
                 cfg.created_at = Some(preserved.unwrap_or_else(|| now.clone()));
             }
             cfg.updated_at = Some(now);
@@ -270,13 +279,17 @@ impl ConfigStore for MemoryStore {
         })
     }
 
-    fn list_versions(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
+    fn list_versions(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
         let key = (tenant_or_default(tenant), name.to_string());
         Box::pin(async move {
             let guard = self.inner.read().await;
             let mut out = guard.versions.get(&key).cloned().unwrap_or_default();
             // Match `unla/internal/mcp/storage/db.go:382`: Order("version DESC")
-            out.sort_by(|a, b| b.version.cmp(&a.version));
+            out.sort_by_key(|v| std::cmp::Reverse(v.version));
             Ok(out)
         })
     }
@@ -376,7 +389,8 @@ impl DiskStore {
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let json = serde_json::to_string_pretty(&versions).map_err(|e| StoreError::Internal(e.to_string()))?;
+        let json =
+            serde_json::to_string_pretty(&versions).map_err(|e| StoreError::Internal(e.to_string()))?;
         tokio::fs::write(path, json).await?;
         Ok(())
     }
@@ -397,7 +411,10 @@ impl DiskStore {
         let mut disk_stats: HashMap<PathBuf, (SystemTime, u64)> = HashMap::new();
         while let Some(entry) = rd.next_entry().await? {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()).is_some_and(|e| e == "yaml" || e == "yml")
+            if path
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e == "yaml" || e == "yml")
                 && let Ok(meta) = entry.metadata().await
                 && meta.is_file()
             {
@@ -416,10 +433,8 @@ impl DiskStore {
 
         let mut present_keys = std::collections::HashSet::new();
         let mut parsed_paths: HashMap<(String, String), PathBuf> = HashMap::new();
-        let mut sorted_paths: Vec<(PathBuf, SystemTime)> = disk_stats
-            .iter()
-            .map(|(p, (mt, _))| (p.clone(), *mt))
-            .collect();
+        let mut sorted_paths: Vec<(PathBuf, SystemTime)> =
+            disk_stats.iter().map(|(p, (mt, _))| (p.clone(), *mt)).collect();
         sorted_paths.sort_by(|a, b| a.0.cmp(&b.0));
 
         for (path, mtime) in sorted_paths {
@@ -567,7 +582,11 @@ impl ConfigStore for DiskStore {
         })
     }
 
-    fn list_versions(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
+    fn list_versions(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
         self.mem.list_versions(tenant, name)
     }
 

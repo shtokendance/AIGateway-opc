@@ -10,7 +10,10 @@ fn parses_and_validates_unla_mock_server_yaml() {
     assert_eq!(cfg.name, "mock-server");
     assert_eq!(cfg.tenant, "default");
     assert_eq!(cfg.servers.len(), 1);
-    assert_eq!(cfg.servers[0].config.get("Cookie").map(String::as_str), Some("123"));
+    assert_eq!(
+        cfg.servers[0].config.get("Cookie").map(String::as_str),
+        Some("123")
+    );
     assert!(cfg.tools.len() >= 3);
 
     let schema = cfg.tools[0].to_tool_schema();
@@ -123,7 +126,12 @@ fn parses_real_unla_gateway_and_apiserver_yaml_files() {
         .expect("should parse real unla/configs/mcp-gateway.yaml");
     assert_eq!(gw.port, 5235);
     assert_eq!(gw.session.redis.topic, "mcp-gateway:session");
-    assert!(gw.tool_access.internal_network.allowlist.contains(&"localhost".to_string()));
+    assert!(
+        gw.tool_access
+            .internal_network
+            .allowlist
+            .contains(&"localhost".to_string())
+    );
     assert!(gw.auth.cors.is_some());
     assert_eq!(gw.metrics.namespace, "mcp_gateway");
 
@@ -145,11 +153,23 @@ tracing:
 "#;
     let gw_csv = GatewayAppConfig::from_yaml_with_env(capture_csv).unwrap();
     assert_eq!(
-        gw_csv.tracing.capture.downstream_request.include_fields.get("uid").map(String::as_str),
+        gw_csv
+            .tracing
+            .capture
+            .downstream_request
+            .include_fields
+            .get("uid")
+            .map(String::as_str),
         Some("{{.Args.uid}}")
     );
     assert_eq!(
-        gw_csv.tracing.capture.downstream_request.include_fields.get("tenant").map(String::as_str),
+        gw_csv
+            .tracing
+            .capture
+            .downstream_request
+            .include_fields
+            .get("tenant")
+            .map(String::as_str),
         Some("{{.Request.Headers.X-Tenant}}")
     );
 }
@@ -161,8 +181,9 @@ fn own_configs_match_unla_schema_and_defaults() {
 
     let own_gw = GatewayAppConfig::from_yaml_with_env(include_str!("../../../configs/mcp-gateway.yaml"))
         .expect("own configs/mcp-gateway.yaml must parse");
-    let unla_gw = GatewayAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/mcp-gateway.yaml"))
-        .expect("unla configs/mcp-gateway.yaml must parse");
+    let unla_gw =
+        GatewayAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/mcp-gateway.yaml"))
+            .expect("unla configs/mcp-gateway.yaml must parse");
     // Every field except optional `storage.disk.path` extension must match Unla defaults 1:1.
     assert_eq!(own_gw.port, unla_gw.port);
     assert_eq!(own_gw.pid, unla_gw.pid);
@@ -182,15 +203,19 @@ fn own_configs_match_unla_schema_and_defaults() {
 
     let own_api = ApiServerAppConfig::from_yaml_with_env(include_str!("../../../configs/apiserver.yaml"))
         .expect("own configs/apiserver.yaml must parse");
-    let unla_api = ApiServerAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/apiserver.yaml"))
-        .expect("unla configs/apiserver.yaml must parse");
+    let unla_api =
+        ApiServerAppConfig::from_yaml_with_env(include_str!("../../../../unla/configs/apiserver.yaml"))
+            .expect("unla configs/apiserver.yaml must parse");
     assert_eq!(own_api.logger, unla_api.logger);
     assert_eq!(own_api.i18n, unla_api.i18n);
     assert_eq!(own_api.super_admin, unla_api.super_admin);
     assert_eq!(own_api.database, unla_api.database);
     assert_eq!(own_api.storage.storage_type, unla_api.storage.storage_type);
     assert_eq!(own_api.storage.database, unla_api.storage.database);
-    assert_eq!(own_api.storage.revision_history_limit, unla_api.storage.revision_history_limit);
+    assert_eq!(
+        own_api.storage.revision_history_limit,
+        unla_api.storage.revision_history_limit
+    );
     assert_eq!(own_api.notifier, unla_api.notifier);
     assert_eq!(own_api.jwt, unla_api.jwt);
     assert_eq!(own_api.web, unla_api.web);
@@ -204,9 +229,10 @@ fn own_configs_match_unla_schema_and_defaults() {
 
     // Verify Docker Compose unified gateway.yaml parses cleanly for both Gateway and ApiServer
     let docker_yaml = include_str!("../../../deploy/docker/gateway.yaml");
-    let docker_gw = GatewayAppConfig::from_yaml_with_env(docker_yaml).expect("deploy/docker/gateway.yaml gateway parse");
-    let docker_api =
-        ApiServerAppConfig::from_yaml_with_env(docker_yaml).expect("deploy/docker/gateway.yaml apiserver parse");
+    let docker_gw =
+        GatewayAppConfig::from_yaml_with_env(docker_yaml).expect("deploy/docker/gateway.yaml gateway parse");
+    let docker_api = ApiServerAppConfig::from_yaml_with_env(docker_yaml)
+        .expect("deploy/docker/gateway.yaml apiserver parse");
     assert_eq!(docker_gw.storage.database.db_type, "postgres");
     assert_eq!(docker_api.database.dbname, "gateway-opc");
     assert_eq!(docker_api.web.direct_mcp_gateway_modifier, ":3071");

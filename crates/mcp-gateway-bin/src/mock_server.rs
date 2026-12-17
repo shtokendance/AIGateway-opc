@@ -165,7 +165,12 @@ fn extract_form_field(content_type: &str, body: &[u8], field: &str) -> Option<St
             if let Some((hdrs, content)) = part.split_once("\r\n\r\n").or_else(|| part.split_once("\n\n"))
                 && hdrs.contains(&needle)
             {
-                return Some(content.trim_end_matches("\r\n").trim_end_matches('\n').to_string());
+                return Some(
+                    content
+                        .trim_end_matches("\r\n")
+                        .trim_end_matches('\n')
+                        .to_string(),
+                );
             }
         }
         return None;

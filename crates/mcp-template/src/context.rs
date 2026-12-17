@@ -83,14 +83,12 @@ pub fn normalize_json_string_values(args: &mut Map<String, Value>) {
     for val in args.values_mut() {
         if let Value::String(s) = val {
             let trimmed = s.trim();
-            if (trimmed.starts_with('{') && trimmed.ends_with('}'))
-                || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+            if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+                || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+                && let Ok(parsed) = serde_json::from_str::<Value>(trimmed)
+                && matches!(parsed, Value::Object(_) | Value::Array(_))
             {
-                if let Ok(parsed) = serde_json::from_str::<Value>(trimmed)
-                    && matches!(parsed, Value::Object(_) | Value::Array(_))
-                {
-                    *val = parsed;
-                }
+                *val = parsed;
             }
         }
     }

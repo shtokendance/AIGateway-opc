@@ -69,29 +69,24 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let key = args.first().map(value_to_string).unwrap_or_default();
             Ok(Value::String((ctx.env_lookup)(&key).unwrap_or_default()))
         }
-        "fromJSON" | "fromJson" => {
-            match args.first() {
-                Some(Value::Array(a)) => Ok(Value::Array(a.clone())),
-                Some(Value::Object(o)) => Ok(Value::Object(o.clone())),
-                Some(v) => {
-                    let raw = value_to_string(v);
-                    Ok(serde_json::from_str(&raw).unwrap_or(Value::Null))
-                }
-                None => Ok(Value::Null),
+        "fromJSON" | "fromJson" => match args.first() {
+            Some(Value::Array(a)) => Ok(Value::Array(a.clone())),
+            Some(Value::Object(o)) => Ok(Value::Object(o.clone())),
+            Some(v) => {
+                let raw = value_to_string(v);
+                Ok(serde_json::from_str(&raw).unwrap_or(Value::Null))
             }
-        }
-        "mustFromJson" | "mustFromJSON" => {
-            match args.first() {
-                Some(Value::Array(a)) => Ok(Value::Array(a.clone())),
-                Some(Value::Object(o)) => Ok(Value::Object(o.clone())),
-                Some(v) => {
-                    let raw = value_to_string(v);
-                    serde_json::from_str(&raw)
-                        .map_err(|e| TemplateError::Eval(format!("mustFromJson: {e}")))
-                }
-                None => Err(TemplateError::Eval("mustFromJson requires an argument".into())),
+            None => Ok(Value::Null),
+        },
+        "mustFromJson" | "mustFromJSON" => match args.first() {
+            Some(Value::Array(a)) => Ok(Value::Array(a.clone())),
+            Some(Value::Object(o)) => Ok(Value::Object(o.clone())),
+            Some(v) => {
+                let raw = value_to_string(v);
+                serde_json::from_str(&raw).map_err(|e| TemplateError::Eval(format!("mustFromJson: {e}")))
             }
-        }
+            None => Err(TemplateError::Eval("mustFromJson requires an argument".into())),
+        },
         "toJSON" | "toJson" | "mustToJson" | "mustToJSON" => {
             let val = args.first().cloned().unwrap_or(Value::Null);
             let s = serde_json::to_string(&val).map_err(|e| TemplateError::Eval(e.to_string()))?;
@@ -160,13 +155,12 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             Ok(Value::String(out.join(" ")))
         }
         "squote" => {
-            let out: Vec<String> = args
-                .iter()
-                .map(|a| format!("'{}'", value_to_string(a)))
-                .collect();
+            let out: Vec<String> = args.iter().map(|a| format!("'{}'", value_to_string(a))).collect();
             Ok(Value::String(out.join(" ")))
         }
-        "toString" => Ok(Value::String(args.first().map(value_to_string).unwrap_or_default())),
+        "toString" => Ok(Value::String(
+            args.first().map(value_to_string).unwrap_or_default(),
+        )),
         "int" | "int64" | "atoi" => {
             let n = args.first().and_then(to_i64).unwrap_or(0);
             Ok(Value::Number(n.into()))
@@ -176,7 +170,11 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             Ok(num_to_val(f))
         }
         "trim" => Ok(Value::String(
-            args.first().map(value_to_string).unwrap_or_default().trim().to_string(),
+            args.first()
+                .map(value_to_string)
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
         )),
         "trimAll" => {
             let cutset = args.first().map(value_to_string).unwrap_or_default();
@@ -195,10 +193,16 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             Ok(Value::String(s.strip_suffix(&suffix).unwrap_or(&s).to_string()))
         }
         "upper" => Ok(Value::String(
-            args.first().map(value_to_string).unwrap_or_default().to_uppercase(),
+            args.first()
+                .map(value_to_string)
+                .unwrap_or_default()
+                .to_uppercase(),
         )),
         "lower" => Ok(Value::String(
-            args.first().map(value_to_string).unwrap_or_default().to_lowercase(),
+            args.first()
+                .map(value_to_string)
+                .unwrap_or_default()
+                .to_lowercase(),
         )),
         "title" => {
             let s = args.first().map(value_to_string).unwrap_or_default();
@@ -408,9 +412,7 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             _ => Ok(Value::Array(Vec::new())),
         },
         "compact" => match args.first() {
-            Some(Value::Array(a)) => Ok(Value::Array(
-                a.iter().filter(|v| is_truthy(v)).cloned().collect(),
-            )),
+            Some(Value::Array(a)) => Ok(Value::Array(a.iter().filter(|v| is_truthy(v)).cloned().collect())),
             _ => Ok(Value::Array(Vec::new())),
         },
         "has" => {
@@ -536,7 +538,8 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let bytes = STANDARD
                 .decode(s.as_bytes())
                 .map_err(|e| TemplateError::Eval(format!("b64dec: {e}")))?;
-            let out = String::from_utf8(bytes).map_err(|e| TemplateError::Eval(format!("b64dec utf8: {e}")))?;
+            let out =
+                String::from_utf8(bytes).map_err(|e| TemplateError::Eval(format!("b64dec utf8: {e}")))?;
             Ok(Value::String(out))
         }
         "urlquery" => {
@@ -591,7 +594,9 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             }
             Ok(cur)
         }
-        "eq" => Ok(Value::Bool(args.len() >= 2 && args[1..].iter().any(|a| values_eq(&args[0], a)))),
+        "eq" => Ok(Value::Bool(
+            args.len() >= 2 && args[1..].iter().any(|a| values_eq(&args[0], a)),
+        )),
         "ne" => Ok(Value::Bool(args.len() >= 2 && !values_eq(&args[0], &args[1]))),
         "lt" => Ok(Value::Bool(cmp_nums(args) == Some(std::cmp::Ordering::Less))),
         "le" => Ok(Value::Bool(matches!(
@@ -656,14 +661,19 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
                 .iter()
                 .filter_map(to_f64_loose)
                 .fold(f64::NEG_INFINITY, f64::max);
-            Ok(if m.is_finite() { num_to_val(m) } else { Value::Number(0.into()) })
+            Ok(if m.is_finite() {
+                num_to_val(m)
+            } else {
+                Value::Number(0.into())
+            })
         }
         "min" => {
-            let m = args
-                .iter()
-                .filter_map(to_f64_loose)
-                .fold(f64::INFINITY, f64::min);
-            Ok(if m.is_finite() { num_to_val(m) } else { Value::Number(0.into()) })
+            let m = args.iter().filter_map(to_f64_loose).fold(f64::INFINITY, f64::min);
+            Ok(if m.is_finite() {
+                num_to_val(m)
+            } else {
+                Value::Number(0.into())
+            })
         }
         "typeOf" | "kindOf" => {
             let k = match args.first() {
@@ -704,7 +714,9 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let input = args.get(1).map(value_to_string).unwrap_or_default();
             let re = Regex::new(&pattern).map_err(|e| TemplateError::Eval(format!("regexFind: {e}")))?;
             Ok(Value::String(
-                re.find(&input).map(|m| m.as_str().to_string()).unwrap_or_default(),
+                re.find(&input)
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_default(),
             ))
         }
         "regexFindAll" => {
@@ -712,7 +724,9 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let input = args.get(1).map(value_to_string).unwrap_or_default();
             let limit = args.get(2).and_then(to_i64).unwrap_or(-1);
             let re = Regex::new(&pattern).map_err(|e| TemplateError::Eval(format!("regexFindAll: {e}")))?;
-            let iter = re.find_iter(&input).map(|m| Value::String(m.as_str().to_string()));
+            let iter = re
+                .find_iter(&input)
+                .map(|m| Value::String(m.as_str().to_string()));
             let out: Vec<Value> = if limit < 0 {
                 iter.collect()
             } else {
@@ -724,16 +738,19 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let pattern = args.first().map(value_to_string).unwrap_or_default();
             let input = args.get(1).map(value_to_string).unwrap_or_default();
             let repl = args.get(2).map(value_to_string).unwrap_or_default();
-            let re = Regex::new(&pattern).map_err(|e| TemplateError::Eval(format!("regexReplaceAll: {e}")))?;
+            let re =
+                Regex::new(&pattern).map_err(|e| TemplateError::Eval(format!("regexReplaceAll: {e}")))?;
             Ok(Value::String(re.replace_all(&input, repl.as_str()).into_owned()))
         }
         "regexReplaceAllLiteral" => {
             let pattern = args.first().map(value_to_string).unwrap_or_default();
             let input = args.get(1).map(value_to_string).unwrap_or_default();
             let repl = args.get(2).map(value_to_string).unwrap_or_default();
-            let re = Regex::new(&pattern).map_err(|e| TemplateError::Eval(format!("regexReplaceAllLiteral: {e}")))?;
+            let re = Regex::new(&pattern)
+                .map_err(|e| TemplateError::Eval(format!("regexReplaceAllLiteral: {e}")))?;
             Ok(Value::String(
-                re.replace_all(&input, regex_lite::NoExpand(repl.as_str())).into_owned(),
+                re.replace_all(&input, regex_lite::NoExpand(repl.as_str()))
+                    .into_owned(),
             ))
         }
         "regexSplit" => {
@@ -812,7 +829,9 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let alphabet: &[u8] = match name {
                 "randAlpha" => b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
                 "randNumeric" => b"0123456789",
-                "randAscii" => b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+",
+                "randAscii" => {
+                    b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+"
+                }
                 _ => b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
             };
             let mut out = String::with_capacity(count);
@@ -835,7 +854,9 @@ pub fn call_function(name: &str, args: &[Value], ctx: &TemplateContext) -> Resul
             let decoded = base32_decode(&input).unwrap_or_default();
             Ok(Value::String(String::from_utf8_lossy(&decoded).into_owned()))
         }
-        other => Err(TemplateError::Eval(format!("unknown template function '{other}'"))),
+        other => Err(TemplateError::Eval(format!(
+            "unknown template function '{other}'"
+        ))),
     }
 }
 
@@ -875,7 +896,11 @@ fn parse_datetime_arg(v: &Value) -> Option<DateTime<Utc>> {
         Value::String(s) => DateTime::parse_from_rfc3339(s)
             .ok()
             .map(|d| d.with_timezone(&Utc))
-            .or_else(|| s.parse::<i64>().ok().and_then(|ts| Utc.timestamp_opt(ts, 0).single())),
+            .or_else(|| {
+                s.parse::<i64>()
+                    .ok()
+                    .and_then(|ts| Utc.timestamp_opt(ts, 0).single())
+            }),
         _ => None,
     }
 }
@@ -969,9 +994,9 @@ fn format_printf(fmt: &str, args: &[Value]) -> String {
         arg_idx += 1;
         match verb {
             's' | 'v' => out.push_str(&value_to_string(val)),
-            'q' => out.push_str(
-                &serde_json::to_string(&value_to_string(val)).unwrap_or_else(|_| "\"\"".into()),
-            ),
+            'q' => {
+                out.push_str(&serde_json::to_string(&value_to_string(val)).unwrap_or_else(|_| "\"\"".into()))
+            }
             'd' | 'i' => out.push_str(&to_i64(val).unwrap_or(0).to_string()),
             'x' => out.push_str(&format!("{:x}", to_i64(val).unwrap_or(0))),
             'X' => out.push_str(&format!("{:X}", to_i64(val).unwrap_or(0))),

@@ -84,8 +84,8 @@ async fn spawn_gateway(cfg: MCPConfig, acl: InternalNetworkAcl) -> String {
 #[tokio::test]
 async fn streamable_http_and_rest_to_mcp_end_to_end() {
     let upstream = spawn_mock_upstream().await;
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml")
-        .replace("http://localhost:5236", &upstream);
+    let yaml =
+        include_str!("../../../configs/proxy-mock-server.yaml").replace("http://localhost:5236", &upstream);
     let mut cfg = MCPConfig::from_yaml(&yaml).unwrap();
     // Add an image tool to verify ImageHandler response chain
     let mut img_tool = cfg.tools[0].clone();
@@ -237,8 +237,8 @@ async fn streamable_http_and_rest_to_mcp_end_to_end() {
 #[tokio::test]
 async fn sse_transport_and_internal_network_acl() {
     let upstream = spawn_mock_upstream().await;
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml")
-        .replace("http://localhost:5236", &upstream);
+    let yaml =
+        include_str!("../../../configs/proxy-mock-server.yaml").replace("http://localhost:5236", &upstream);
     let cfg = MCPConfig::from_yaml(&yaml).unwrap();
 
     // Enable SSRF ACL without allowlist -> loopback upstream must be blocked
@@ -298,7 +298,7 @@ async fn acl_cidr_and_metrics_endpoint() {
     assert!(acl.check_url("http://[::ffff:10.0.0.1]:8080/api").is_err());
     assert!(acl.check_url("http://100.64.1.1:8080/api").is_err());
 
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let cfg = MCPConfig::from_yaml(yaml).unwrap();
     let gw = spawn_gateway(cfg, InternalNetworkAcl::disabled()).await;
 
@@ -323,8 +323,8 @@ async fn modern_stateless_20260728_prompts_and_canonical_headers() {
     use mcp_config::mcp::{PromptArgument, PromptConfig, PromptResponse, PromptResponseContent};
 
     let upstream = spawn_mock_upstream().await;
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml")
-        .replace("http://localhost:5236", &upstream);
+    let yaml =
+        include_str!("../../../configs/proxy-mock-server.yaml").replace("http://localhost:5236", &upstream);
     let mut cfg = MCPConfig::from_yaml(&yaml).unwrap();
     cfg.prompts.push(PromptConfig {
         name: "greet".into(),
@@ -448,7 +448,11 @@ async fn modern_stateless_20260728_prompts_and_canonical_headers() {
     let get_no_sid = client.get(format!("{gw}/gateway/user/mcp")).send().await.unwrap();
     assert_eq!(get_no_sid.status(), 405);
     assert_eq!(get_no_sid.headers().get("allow").unwrap(), "POST");
-    let del_no_sid = client.delete(format!("{gw}/gateway/user/mcp")).send().await.unwrap();
+    let del_no_sid = client
+        .delete(format!("{gw}/gateway/user/mcp"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(del_no_sid.status(), 405);
 
     // 4. prompts/get in stateless mode with base64-encoded Mcp-Name substitutes {who} placeholder
@@ -474,7 +478,10 @@ async fn modern_stateless_20260728_prompts_and_canonical_headers() {
         .json()
         .await
         .unwrap();
-    assert_eq!(prompt_resp["result"]["messages"][0]["content"]["text"], "Hello, Unla!");
+    assert_eq!(
+        prompt_resp["result"]["messages"][0]["content"]["text"],
+        "Hello, Unla!"
+    );
 
     // 5. resources/list & resources/read (Unla returns empty contents array)
     let res_list: Value = client
@@ -520,12 +527,12 @@ async fn modern_stateless_20260728_prompts_and_canonical_headers() {
 
 #[tokio::test]
 async fn cross_instance_sse_routing_and_delete_propagation() {
-    use std::sync::Arc;
     use mcp_core::session::{InProcessClusterBackend, SessionStore};
+    use std::sync::Arc;
 
     let upstream = spawn_mock_upstream().await;
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml")
-        .replace("http://localhost:5236", &upstream);
+    let yaml =
+        include_str!("../../../configs/proxy-mock-server.yaml").replace("http://localhost:5236", &upstream);
     let mut cfg = MCPConfig::from_yaml(&yaml).unwrap();
     // Echo the initial SSE connection header into the register_user response via responseBody template
     cfg.tools[0].response_body =
@@ -615,10 +622,10 @@ async fn cross_instance_sse_routing_and_delete_propagation() {
 
 #[test]
 fn decodes_chained_content_encodings_and_truncates_utf8_safely() {
-    use std::io::Write;
     use flate2::Compression;
     use flate2::write::{DeflateEncoder, GzEncoder};
     use mcp_core::executor::{decode_content_encodings, truncate_utf8};
+    use std::io::Write;
 
     let original = b"hello chained mcp response payload!".to_vec();
 
@@ -644,11 +651,11 @@ fn decodes_chained_content_encodings_and_truncates_utf8_safely() {
 
 #[tokio::test]
 async fn forward_header_logic_matches_unla_1_to_1() {
-    use std::collections::BTreeMap;
     use mcp_config::app::{ForwardConfig, ForwardHeaderConfig, ForwardMcpArgConfig};
     use mcp_config::mcp::{ServerConfig, ToolConfig};
     use mcp_template::context::RequestWrapper;
     use serde_json::Map;
+    use std::collections::BTreeMap;
 
     // Echo downstream server returning all received HTTP headers
     let echo_app = Router::new().route(
@@ -917,7 +924,6 @@ async fn unla_redis_wire_formats_redirect_307_and_prometheus_coverage() {
 
 #[tokio::test]
 async fn tenant_jwt_hs_algorithms_isolation_overrides_and_downstream_forwarding() {
-    use std::collections::{BTreeMap, HashMap};
     use aws_lc_rs::hmac;
     use axum::http::HeaderMap;
     use axum::routing::{get, post};
@@ -926,6 +932,7 @@ async fn tenant_jwt_hs_algorithms_isolation_overrides_and_downstream_forwarding(
     use mcp_config::mcp::{AuthConfig, MCPServerConfig, RouterConfig, ServerConfig, ToolConfig};
     use mcp_core::jwt::verify_tenant_jwt;
     use mcp_store::tenant_auth::TenantAuthState;
+    use std::collections::{BTreeMap, HashMap};
 
     fn sign_jwt(alg: &str, claims: &Value, secret: &[u8]) -> String {
         let header = URL_SAFE_NO_PAD.encode(format!(r#"{{"alg":"{alg}","typ":"JWT"}}"#));
@@ -966,7 +973,12 @@ async fn tenant_jwt_hs_algorithms_isolation_overrides_and_downstream_forwarding(
             get(|headers: HeaderMap| async move {
                 let map: serde_json::Map<String, Value> = headers
                     .iter()
-                    .filter_map(|(k, v)| Some((k.as_str().to_string(), Value::String(v.to_str().ok()?.to_string()))))
+                    .filter_map(|(k, v)| {
+                        Some((
+                            k.as_str().to_string(),
+                            Value::String(v.to_str().ok()?.to_string()),
+                        ))
+                    })
                     .collect();
                 Json(Value::Object(map))
             }),
@@ -992,7 +1004,12 @@ async fn tenant_jwt_hs_algorithms_isolation_overrides_and_downstream_forwarding(
                 }
                 let hdrs: serde_json::Map<String, Value> = headers
                     .iter()
-                    .filter_map(|(k, v)| Some((k.as_str().to_string(), Value::String(v.to_str().ok()?.to_string()))))
+                    .filter_map(|(k, v)| {
+                        Some((
+                            k.as_str().to_string(),
+                            Value::String(v.to_str().ok()?.to_string()),
+                        ))
+                    })
                     .collect();
                 Json(json!({
                     "jsonrpc": "2.0",
@@ -1018,7 +1035,10 @@ async fn tenant_jwt_hs_algorithms_isolation_overrides_and_downstream_forwarding(
     let mut tool_headers = BTreeMap::new();
     tool_headers.insert("X-User-Id".into(), "{{ .Request.Claims.user_id }}".into());
     tool_headers.insert("X-Org-Id".into(), "{{ .Request.Claims.org.id }}".into());
-    tool_headers.insert("X-Scopes".into(), r#"{{ .Request.Claims.scopes | join "," }}"#.into());
+    tool_headers.insert(
+        "X-Scopes".into(),
+        r#"{{ .Request.Claims.scopes | join "," }}"#.into(),
+    );
     tool_headers.insert("X-Optional".into(), "{{ .Request.Claims.not_present }}".into());
 
     let mut proxy_headers = BTreeMap::new();
@@ -1054,7 +1074,10 @@ for line in sys.stdin:
                 prefix: "/ta/rest".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
+                auth: Some(AuthConfig {
+                    mode: "jwt".into(),
+                    ..Default::default()
+                }),
             },
             RouterConfig {
                 server: "rest-a".into(),
@@ -1068,21 +1091,30 @@ for line in sys.stdin:
                 prefix: "/ta/public".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: Some(AuthConfig { mode: "none".into(), ..Default::default() }), // explicitly public
+                auth: Some(AuthConfig {
+                    mode: "none".into(),
+                    ..Default::default()
+                }), // explicitly public
             },
             RouterConfig {
                 server: "http-proxy-a".into(),
                 prefix: "/ta/proxy".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
+                auth: Some(AuthConfig {
+                    mode: "jwt".into(),
+                    ..Default::default()
+                }),
             },
             RouterConfig {
                 server: "stdio-a".into(),
                 prefix: "/ta/stdio".into(),
                 sse_prefix: None,
                 cors: None,
-                auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
+                auth: Some(AuthConfig {
+                    mode: "jwt".into(),
+                    ..Default::default()
+                }),
             },
         ],
         servers: vec![ServerConfig {
@@ -1129,7 +1161,10 @@ for line in sys.stdin:
             prefix: "/tb/rest".into(),
             sse_prefix: None,
             cors: None,
-            auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }),
+            auth: Some(AuthConfig {
+                mode: "jwt".into(),
+                ..Default::default()
+            }),
         }],
         servers: vec![ServerConfig {
             name: "rest-b".into(),
@@ -1156,7 +1191,10 @@ for line in sys.stdin:
             prefix: "/tc/strict".into(),
             sse_prefix: None,
             cors: None,
-            auth: Some(AuthConfig { mode: "jwt".into(), ..Default::default() }), // tenant-c has NO secret -> 401
+            auth: Some(AuthConfig {
+                mode: "jwt".into(),
+                ..Default::default()
+            }), // tenant-c has NO secret -> 401
         }],
         servers: vec![ServerConfig {
             name: "rest-c".into(),
@@ -1202,7 +1240,12 @@ for line in sys.stdin:
     });
 
     // Discovery / listing (`initialize` + `tools/list`) succeed WITHOUT JWT even on JWT-protected routes
-    let r_init_anon = client.post(format!("{base}/ta/rest/mcp")).json(&init_body).send().await.unwrap();
+    let r_init_anon = client
+        .post(format!("{base}/ta/rest/mcp"))
+        .json(&init_body)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r_init_anon.status(), 200);
     let anon_sid = r_init_anon
         .headers()
@@ -1239,9 +1282,20 @@ for line in sys.stdin:
         &json!({ "user_id": "alice-99", "org": { "id": "org-42" }, "scopes": ["read", "mcp"], "exp": now + 300 }),
         sec_a,
     );
-    let r_c_init = client.post(format!("{base}/tc/strict/mcp")).json(&init_body).send().await.unwrap();
+    let r_c_init = client
+        .post(format!("{base}/tc/strict/mcp"))
+        .json(&init_body)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r_c_init.status(), 200);
-    let sid_c = r_c_init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sid_c = r_c_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let r_c = client
         .post(format!("{base}/tc/strict/mcp"))
         .header("accept", "application/json, text/event-stream")
@@ -1254,9 +1308,20 @@ for line in sys.stdin:
     assert_eq!(r_c.status(), 401);
 
     // Tenant-a token rejected on tenant-b `tools/call` (cross-tenant cryptographic isolation)
-    let r_b_init = client.post(format!("{base}/tb/rest/mcp")).json(&init_body).send().await.unwrap();
+    let r_b_init = client
+        .post(format!("{base}/tb/rest/mcp"))
+        .json(&init_body)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r_b_init.status(), 200);
-    let sid_b = r_b_init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sid_b = r_b_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let r_cross = client
         .post(format!("{base}/tb/rest/mcp"))
         .header("accept", "application/json, text/event-stream")
@@ -1269,9 +1334,20 @@ for line in sys.stdin:
     assert_eq!(r_cross.status(), 401);
 
     // auth: None does NOT enforce JWT even when tenant-a has a JWT secret configured
-    let r_noauth_init = client.post(format!("{base}/ta/noauth/mcp")).json(&init_body).send().await.unwrap();
+    let r_noauth_init = client
+        .post(format!("{base}/ta/noauth/mcp"))
+        .json(&init_body)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r_noauth_init.status(), 200);
-    let sid_noauth = r_noauth_init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sid_noauth = r_noauth_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let r_noauth_call = client
         .post(format!("{base}/ta/noauth/mcp"))
         .header("accept", "application/json, text/event-stream")
@@ -1283,9 +1359,20 @@ for line in sys.stdin:
     assert_eq!(r_noauth_call.status(), 200);
 
     // auth.mode: none bypasses tenant-a JWT requirement even for `tools/call`
-    let r_pub_init = client.post(format!("{base}/ta/public/mcp")).json(&init_body).send().await.unwrap();
+    let r_pub_init = client
+        .post(format!("{base}/ta/public/mcp"))
+        .json(&init_body)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r_pub_init.status(), 200);
-    let sid_pub = r_pub_init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sid_pub = r_pub_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let r_pub_call = client
         .post(format!("{base}/ta/public/mcp"))
         .header("accept", "application/json, text/event-stream")
@@ -1315,7 +1402,13 @@ for line in sys.stdin:
             .await
             .unwrap();
         assert_eq!(init.status(), 200);
-        let sid = init.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+        let sid = init
+            .headers()
+            .get("mcp-session-id")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
 
         let mut req = client
             .post(url)
@@ -1382,7 +1475,13 @@ for line in sys.stdin:
     //    and accepts per-call Bearer JWT on `/message`; `/sse?token=...` authenticates session for subsequent `tools/call`.
     let sse_anon = client.get(format!("{base}/ta/rest/sse")).send().await.unwrap();
     assert_eq!(sse_anon.status(), 200);
-    let sse_anon_sid = sse_anon.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sse_anon_sid = sse_anon
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     drop(sse_anon);
 
     let msg_list_anon = client

@@ -5,10 +5,8 @@ use serde_json::json;
 
 #[test]
 fn renders_unla_config_and_tool_templates() {
-    let mut ctx = TemplateContext::new().with_env_map(BTreeMap::from([(
-        "AUTH_TOKEN".into(),
-        "secret-123".into(),
-    )]));
+    let mut ctx =
+        TemplateContext::new().with_env_map(BTreeMap::from([("AUTH_TOKEN".into(), "secret-123".into())]));
     ctx.args.insert("username".into(), json!("alice"));
     ctx.args.insert("email".into(), json!("alice@example.com"));
     ctx.config.insert("Cookie".into(), "123".into());
@@ -30,8 +28,11 @@ fn renders_unla_config_and_tool_templates() {
         "Bearer req-tok"
     );
     assert_eq!(
-        render_template(r#"{"id":"{{.Response.Data.id}}","user":"{{.Response.Data.username}}"}"#, &ctx)
-            .unwrap(),
+        render_template(
+            r#"{"id":"{{.Response.Data.id}}","user":"{{.Response.Data.username}}"}"#,
+            &ctx
+        )
+        .unwrap(),
         r#"{"id":"u-1","user":"alice"}"#
     );
 }
@@ -167,10 +168,22 @@ fn supports_extended_sprig_crypto_path_base32_date_and_rand() {
             .contains("\n")
     );
     // Path functions: base / dir / ext / clean / isAbs
-    assert_eq!(render_template(r#"{{ base "/a/b/file.yaml" }}"#, &ctx).unwrap(), "file.yaml");
-    assert_eq!(render_template(r#"{{ dir "/a/b/file.yaml" }}"#, &ctx).unwrap(), "/a/b");
-    assert_eq!(render_template(r#"{{ ext "/a/b/file.yaml" }}"#, &ctx).unwrap(), ".yaml");
-    assert_eq!(render_template(r#"{{ clean "/a//b/../c/" }}"#, &ctx).unwrap(), "/a/c");
+    assert_eq!(
+        render_template(r#"{{ base "/a/b/file.yaml" }}"#, &ctx).unwrap(),
+        "file.yaml"
+    );
+    assert_eq!(
+        render_template(r#"{{ dir "/a/b/file.yaml" }}"#, &ctx).unwrap(),
+        "/a/b"
+    );
+    assert_eq!(
+        render_template(r#"{{ ext "/a/b/file.yaml" }}"#, &ctx).unwrap(),
+        ".yaml"
+    );
+    assert_eq!(
+        render_template(r#"{{ clean "/a//b/../c/" }}"#, &ctx).unwrap(),
+        "/a/c"
+    );
     assert_eq!(render_template(r#"{{ isAbs "/a/b" }}"#, &ctx).unwrap(), "true");
     assert_eq!(render_template(r#"{{ isAbs "rel/b" }}"#, &ctx).unwrap(), "false");
     // htmlDate
@@ -198,15 +211,22 @@ fn exposes_request_jwt_claims_and_merges_cleanly() {
 
     let mut base = RequestWrapper::default();
     base.claims.insert("user_id".into(), json!("u-100"));
-    base.claims.insert("org".into(), json!({ "id": "org-7", "tier": "pro" }));
+    base.claims
+        .insert("org".into(), json!({ "id": "org-7", "tier": "pro" }));
     base.claims.insert("scopes".into(), json!(["read", "write"]));
     base.jwt_verified = true;
 
     let mut ctx = TemplateContext::new();
     ctx.request = base.clone();
 
-    assert_eq!(render_template(r#"{{ .Request.Claims.user_id }}"#, &ctx).unwrap(), "u-100");
-    assert_eq!(render_template(r#"{{ .Request.Claims.org.id }}"#, &ctx).unwrap(), "org-7");
+    assert_eq!(
+        render_template(r#"{{ .Request.Claims.user_id }}"#, &ctx).unwrap(),
+        "u-100"
+    );
+    assert_eq!(
+        render_template(r#"{{ .Request.Claims.org.id }}"#, &ctx).unwrap(),
+        "org-7"
+    );
     assert_eq!(
         render_template(r#"{{ .Request.Claims.scopes | join "," }}"#, &ctx).unwrap(),
         "read,write"
@@ -215,7 +235,10 @@ fn exposes_request_jwt_claims_and_merges_cleanly() {
         render_template(r#"{{ safeGetOr .Request.Claims "missing" "fallback" }}"#, &ctx).unwrap(),
         "fallback"
     );
-    assert_eq!(render_template(r#"{{ .Request.Claims.missing }}"#, &ctx).unwrap(), "");
+    assert_eq!(
+        render_template(r#"{{ .Request.Claims.missing }}"#, &ctx).unwrap(),
+        ""
+    );
 
     // Unverified live request preserves session claims (Legacy SSE `/message` carry-over)
     let live_no_jwt = RequestWrapper::default();
@@ -230,5 +253,5 @@ fn exposes_request_jwt_claims_and_merges_cleanly() {
     let merged_replace = base.merge(&live_new_jwt);
     assert!(merged_replace.jwt_verified);
     assert_eq!(merged_replace.claims.get("user_id"), Some(&json!("u-200")));
-    assert!(merged_replace.claims.get("org").is_none());
+    assert!(!merged_replace.claims.contains_key("org"));
 }

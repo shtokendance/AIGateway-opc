@@ -10,8 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{StreamExt, stream};
 use mcp_config::mcp::{
-    AuthConfig, MCPConfig, MCPServerConfig, ProxyConfig, RouterConfig, ServerConfig,
-    ToolOverrideConfig,
+    AuthConfig, MCPConfig, MCPServerConfig, ProxyConfig, RouterConfig, ServerConfig, ToolOverrideConfig,
 };
 use mcp_core::acl::InternalNetworkAcl;
 use mcp_core::executor::HttpExecutor;
@@ -183,7 +182,10 @@ async fn proxy_tools_filter_overrides_config_instructions_and_hot_reload() {
     let (proxy_addr, proxy_hits) = spawn_http_proxy(up_addr).await;
 
     let mut secrets = HashMap::new();
-    secrets.insert("default".to_string(), String::from_utf8_lossy(secret).into_owned());
+    secrets.insert(
+        "default".to_string(),
+        String::from_utf8_lossy(secret).into_owned(),
+    );
     let tenant_auth = TenantAuthState::new(secrets);
 
     let mut config_vars = BTreeMap::new();
@@ -404,10 +406,7 @@ for line in sys.stdin:
             .unwrap(),
     )
     .await;
-    assert_eq!(
-        init_pass["result"]["instructions"],
-        "Upstream base instructions."
-    );
+    assert_eq!(init_pass["result"]["instructions"], "Upstream base instructions.");
 
     let init_rest = parse_sse_rpc(
         client
@@ -419,10 +418,7 @@ for line in sys.stdin:
             .unwrap(),
     )
     .await;
-    assert_eq!(
-        init_rest["result"]["instructions"],
-        "REST service instructions."
-    );
+    assert_eq!(init_rest["result"]["instructions"], "REST service instructions.");
 
     // 2. tools/list filtering + overrides + nextCursor preserved + proxy used
     let list_replace: Value = client
@@ -551,7 +547,9 @@ for line in sys.stdin:
 
     // 6. Hot reload modifying config variable immediately affects next call (no stale key)
     let mut cfg_v2 = cfg.clone();
-    cfg_v2.mcp_servers[0].config.insert("region".into(), "demo-us".into());
+    cfg_v2.mcp_servers[0]
+        .config
+        .insert("region".into(), "demo-us".into());
     hot.reload(&[cfg_v2]);
 
     let ok_call_v2: Value = client
@@ -815,7 +813,10 @@ async fn sse_proxy_forwards_via_http_proxy_and_acl_blocks_internal_proxy() {
 async fn stdio_args_render_request_claims_and_config_with_per_user_isolation() {
     let secret = b"stdio-args-test-secret-key-32byte";
     let mut secrets = HashMap::new();
-    secrets.insert("default".to_string(), String::from_utf8_lossy(secret).into_owned());
+    secrets.insert(
+        "default".to_string(),
+        String::from_utf8_lossy(secret).into_owned(),
+    );
     let tenant_auth = TenantAuthState::new(secrets);
 
     let py_stdio = r#"import json, sys
@@ -885,8 +886,14 @@ for line in sys.stdin:
         .await;
     });
 
-    let tok_alice = sign_hs256(&json!({"user_mobile": "13800000001", "exp": 4_102_444_800u64}), secret);
-    let tok_bob = sign_hs256(&json!({"user_mobile": "13900000002", "exp": 4_102_444_800u64}), secret);
+    let tok_alice = sign_hs256(
+        &json!({"user_mobile": "13800000001", "exp": 4_102_444_800u64}),
+        secret,
+    );
+    let tok_bob = sign_hs256(
+        &json!({"user_mobile": "13900000002", "exp": 4_102_444_800u64}),
+        secret,
+    );
 
     let client = reqwest::Client::new();
     for (tok, expected_mobile) in [(tok_alice, "13800000001"), (tok_bob, "13900000002")] {
@@ -912,7 +919,8 @@ for line in sys.stdin:
             .unwrap();
         assert_eq!(resp.status(), 200);
         let body: Value = resp.json().await.unwrap();
-        let payload: Value = serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let payload: Value =
+            serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         let argv: Vec<String> = serde_json::from_value(payload["argv"].clone()).unwrap();
         assert_eq!(
             argv,

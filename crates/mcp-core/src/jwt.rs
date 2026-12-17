@@ -48,7 +48,8 @@ pub fn verify_tenant_jwt(token: &str, secret: &[u8]) -> Result<BTreeMap<String, 
         .decode(s.as_bytes())
         .map_err(|e| format!("invalid jwt signature encoding: {e}"))?;
     let key = hmac::Key::new(alg, secret);
-    hmac::verify(&key, signing_input.as_bytes(), &sig_bytes).map_err(|_| "invalid jwt signature".to_string())?;
+    hmac::verify(&key, signing_input.as_bytes(), &sig_bytes)
+        .map_err(|_| "invalid jwt signature".to_string())?;
 
     let payload_bytes = URL_SAFE_NO_PAD
         .decode(p.as_bytes())

@@ -77,7 +77,10 @@ impl JwtService {
         let claims_b64 = URL_SAFE_NO_PAD.encode(claims_json);
         let signing_input = format!("{header_b64}.{claims_b64}");
         let sig = hmac::sign(&self.key, signing_input.as_bytes());
-        Ok(format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref())))
+        Ok(format!(
+            "{signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(sig.as_ref())
+        ))
     }
 
     pub fn verify(&self, token: &str) -> Result<JwtClaims, String> {

@@ -118,7 +118,10 @@ pub fn apiserver_router(state: ApiState) -> Router {
         .route("/chat/sessions/{id}/title", put(update_chat_title))
         .route("/chat/sessions/{id}/messages", get(get_chat_messages))
         .route("/chat/messages", post(post_chat_message))
-        .route("/chat/systemprompt", get(get_system_prompt).put(put_system_prompt))
+        .route(
+            "/chat/systemprompt",
+            get(get_system_prompt).put(put_system_prompt),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let public = Router::new()
@@ -214,7 +217,10 @@ async fn check_tenant_permission(
             .await
             .is_some_and(|u| u.tenants.iter().any(|t| t == resolved_tenant));
         if !has_access {
-            return Err((StatusCode::FORBIDDEN, lang.msg("ErrorTenantPermissionError").into()));
+            return Err((
+                StatusCode::FORBIDDEN,
+                lang.msg("ErrorTenantPermissionError").into(),
+            ));
         }
     }
 
@@ -326,7 +332,9 @@ async fn change_password(
         .change_password(&claims.username, &body.old_password, &body.new_password)
         .await
     {
-        Ok(()) => Json(json!({ "success": true, "message": lang.msg("SuccessPasswordChanged") })).into_response(),
+        Ok(()) => {
+            Json(json!({ "success": true, "message": lang.msg("SuccessPasswordChanged") })).into_response()
+        }
         Err(e) if e.contains("old password") => (
             StatusCode::FORBIDDEN,
             Json(json!({ "error": lang.msg("ErrorInvalidOldPassword") })),
@@ -453,7 +461,11 @@ fn default_role() -> String {
     "normal".into()
 }
 
-async fn create_user(State(st): State<ApiState>, headers: HeaderMap, Json(req): Json<CreateUserReq>) -> Response {
+async fn create_user(
+    State(st): State<ApiState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateUserReq>,
+) -> Response {
     let lang = Lang::from_headers(&headers);
     if req.username.trim().is_empty() || req.password.trim().is_empty() {
         return (
@@ -474,7 +486,11 @@ async fn create_user(State(st): State<ApiState>, headers: HeaderMap, Json(req): 
     } else {
         req.tenants
     };
-    match st.auth.create_user(req.username, req.password, req.role, tenants).await {
+    match st
+        .auth
+        .create_user(req.username, req.password, req.role, tenants)
+        .await
+    {
         Ok(u) => (
             StatusCode::CREATED,
             Json(json!({ "message": lang.msg("SuccessUserCreated"), "id": u.id, "data": u })),
@@ -495,7 +511,11 @@ struct UpdateUserReq {
     tenants: Option<Vec<String>>,
 }
 
-async fn update_user(State(st): State<ApiState>, headers: HeaderMap, Json(req): Json<UpdateUserReq>) -> Response {
+async fn update_user(
+    State(st): State<ApiState>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateUserReq>,
+) -> Response {
     let lang = Lang::from_headers(&headers);
     if let Some(ref r) = req.role
         && !r.is_empty()
@@ -637,7 +657,8 @@ async fn get_tenant(
         return forbidden(lang.msg("ErrorTenantPermissionError"));
     }
     match st.auth.get_tenant(&name).await {
-        Some(t) => Json(json!({ "message": lang.msg("SuccessTenantInfo"), "data": t.to_api_json(is_admin) })).into_response(),
+        Some(t) => Json(json!({ "message": lang.msg("SuccessTenantInfo"), "data": t.to_api_json(is_admin) }))
+            .into_response(),
         None => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": lang.msg_with("ErrorTenantNotFound", &[("Name", &name)]) })),
@@ -691,9 +712,15 @@ async fn create_tenant(
             let (status, msg) = if e.contains("root tenant prefix") {
                 (StatusCode::BAD_REQUEST, e)
             } else if e.contains("prefix") {
-                (StatusCode::CONFLICT, lang.msg("ErrorTenantPrefixExists").to_string())
+                (
+                    StatusCode::CONFLICT,
+                    lang.msg("ErrorTenantPrefixExists").to_string(),
+                )
             } else if e.contains("exists") {
-                (StatusCode::CONFLICT, lang.msg("ErrorTenantNameExists").to_string())
+                (
+                    StatusCode::CONFLICT,
+                    lang.msg("ErrorTenantNameExists").to_string(),
+                )
             } else {
                 (StatusCode::BAD_REQUEST, e)
             };
@@ -725,12 +752,19 @@ async fn update_tenant(
     }
     match st
         .auth
-        .update_tenant_with_secret(&req.name, req.prefix, req.description, req.is_active, req.jwt_secret_key)
+        .update_tenant_with_secret(
+            &req.name,
+            req.prefix,
+            req.description,
+            req.is_active,
+            req.jwt_secret_key,
+        )
         .await
     {
         Ok(t) => {
             reload_tenant_auth(&st).await;
-            Json(json!({ "message": lang.msg("SuccessTenantUpdated"), "data": t.to_api_json(true) })).into_response()
+            Json(json!({ "message": lang.msg("SuccessTenantUpdated"), "data": t.to_api_json(true) }))
+                .into_response()
         }
         Err(e) => {
             let status = if e.contains("root tenant prefix") {
@@ -979,7 +1013,8 @@ async fn update_config(
                 )
                     .into_response();
             }
-            Json(json!({ "message": lang.msg("SuccessMCPServerUpdated"), "status": "success" })).into_response()
+            Json(json!({ "message": lang.msg("SuccessMCPServerUpdated"), "status": "success" }))
+                .into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
     }
@@ -1009,7 +1044,9 @@ async fn delete_config(
                 .into_response();
         }
     };
-    if let Err((code, msg)) = check_tenant_permission(&st, &claims, &existing_cfg.tenant, Some(&existing_cfg), lang).await {
+    if let Err((code, msg)) =
+        check_tenant_permission(&st, &claims, &existing_cfg.tenant, Some(&existing_cfg), lang).await
+    {
         return (code, Json(json!({ "error": msg }))).into_response();
     }
     match st.store.delete(&tenant, &name, &claims.username).await {
@@ -1027,7 +1064,8 @@ async fn delete_config(
                 )
                     .into_response();
             }
-            Json(json!({ "message": lang.msg("SuccessMCPServerDeleted"), "status": "success" })).into_response()
+            Json(json!({ "message": lang.msg("SuccessMCPServerDeleted"), "status": "success" }))
+                .into_response()
         }
         Err(e) => (StatusCode::NOT_FOUND, Json(json!({ "error": e.to_string() }))).into_response(),
     }
@@ -1177,7 +1215,11 @@ async fn list_config_versions(
     }
 
     // Sort descending by created_at then version (matching `unla/internal/apiserver/handler/mcp.go:828-830`)
-    collected.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.version.cmp(&a.version)));
+    collected.sort_by(|a, b| {
+        b.created_at
+            .cmp(&a.created_at)
+            .then_with(|| b.version.cmp(&a.version))
+    });
 
     // Serialize version sections as JSON strings matching `unla/internal/mcp/storage/model.go`
     // and `unla/web/src/pages/gateway/config-versions.tsx:parseJsonString`.
@@ -1384,11 +1426,7 @@ async fn probe_mcp_server(
             Ok(e) => Arc::new(e),
             Err(e) => return e.into_response(),
         };
-        let fallback_cap = CapabilitiesCache::new(
-            std::time::Duration::from_secs(1),
-            exec,
-            StdioPool::new(),
-        );
+        let fallback_cap = CapabilitiesCache::new(std::time::Duration::from_secs(1), exec, StdioPool::new());
         fallback_cap.probe_mcp_server(&req.server).await
     };
 
@@ -1521,7 +1559,8 @@ async fn import_openapi(
         }
     }
 
-    if let Err((code, msg)) = check_tenant_permission(&st, &claims, &tenant_rec.name, Some(&cfg), lang).await {
+    if let Err((code, msg)) = check_tenant_permission(&st, &claims, &tenant_rec.name, Some(&cfg), lang).await
+    {
         return (code, Json(json!({ "error": msg }))).into_response();
     }
     if let Ok(existing) = st.store.list(None).await {
@@ -1605,7 +1644,10 @@ fn extract_multipart_openapi(content_type: &str, body: &[u8]) -> MultipartOpenAp
         let Some((hdrs, content)) = part.split_once("\r\n\r\n").or_else(|| part.split_once("\n\n")) else {
             continue;
         };
-        let val = content.trim_end_matches("\r\n").trim_end_matches('\n').to_string();
+        let val = content
+            .trim_end_matches("\r\n")
+            .trim_end_matches('\n')
+            .to_string();
         match multipart_field_name(hdrs) {
             Some("file") => form.file_spec = val,
             Some("tenantName") => form.tenant = Some(val),
@@ -1633,7 +1675,11 @@ struct TitleReq {
     title: String,
 }
 
-async fn update_chat_title(State(st): State<ApiState>, Path(id): Path<String>, Json(req): Json<TitleReq>) -> Response {
+async fn update_chat_title(
+    State(st): State<ApiState>,
+    Path(id): Path<String>,
+    Json(req): Json<TitleReq>,
+) -> Response {
     match st.chat.set_title(&id, req.title).await {
         Some(s) => Json(json!({ "data": s })).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -1735,9 +1781,7 @@ async fn reload_hot_state(st: &ApiState, changed: Option<&MCPConfig>) -> Result<
         st.hot_state.reload(&list);
     }
     if let Some(ntf) = &st.notifier {
-        ntf.notify_update(changed)
-            .await
-            .map_err(|e| e.to_string())?;
+        ntf.notify_update(changed).await.map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -65,8 +65,8 @@ impl StateSnapshot {
                     // only expose tools explicitly listed in `server.allowedTools`.
                     for name in &srv.allowed_tools {
                         if let Some(t) = all_tools.get(name.as_str()) {
-                            tools.insert((*t).name.clone(), (*t).clone());
-                            tool_order.push((*t).name.clone());
+                            tools.insert(t.name.clone(), (*t).clone());
+                            tool_order.push(t.name.clone());
                         }
                     }
                     let ep = ResolvedEndpoint {
@@ -142,7 +142,9 @@ impl HotState {
 
     pub fn reload(&self, configs: &[MCPConfig]) {
         let next = Arc::new(StateSnapshot::build(configs));
-        let _ = self.tx.send(next);
+        if let Err(err) = self.tx.send(next) {
+            tracing::trace!(error = %err, "no active hot-state subscribers during reload");
+        }
     }
 }
 

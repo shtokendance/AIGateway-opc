@@ -77,10 +77,7 @@ impl StdioPool {
                 .filter(|k| !desired_keys.contains(*k))
                 .cloned()
                 .collect();
-            stale_keys
-                .into_iter()
-                .filter_map(|k| guard.remove(&k))
-                .collect()
+            stale_keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
         };
         for p in stale {
             let mut proc = p.lock().await;
@@ -134,7 +131,11 @@ impl StdioPool {
         }
     }
 
-    pub async fn call(&self, cfg: &MCPServerConfig, rpc: &JsonRpcRequest) -> Result<JsonRpcResponse, CoreError> {
+    pub async fn call(
+        &self,
+        cfg: &MCPServerConfig,
+        rpc: &JsonRpcRequest,
+    ) -> Result<JsonRpcResponse, CoreError> {
         self.call_with_request(cfg, rpc, None).await
     }
 
@@ -274,8 +275,8 @@ fn extract_init_instructions(init_result: Option<&Value>) -> Option<String> {
 }
 
 async fn write_json_line<T: serde::Serialize>(proc: &mut StdioProcess, payload: &T) -> Result<(), CoreError> {
-    let mut line =
-        serde_json::to_string(payload).map_err(|e| CoreError::Internal(format!("serialize stdio rpc: {e}")))?;
+    let mut line = serde_json::to_string(payload)
+        .map_err(|e| CoreError::Internal(format!("serialize stdio rpc: {e}")))?;
     line.push('\n');
     proc.stdin
         .write_all(line.as_bytes())
@@ -365,7 +366,10 @@ async fn spawn_and_init_stdio(
     }
 }
 
-fn spawn_stdio(cfg: &MCPServerConfig, incoming_req: Option<&RequestWrapper>) -> Result<StdioProcess, CoreError> {
+fn spawn_stdio(
+    cfg: &MCPServerConfig,
+    incoming_req: Option<&RequestWrapper>,
+) -> Result<StdioProcess, CoreError> {
     let cmd_name = cfg
         .command
         .as_deref()

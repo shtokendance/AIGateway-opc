@@ -4,30 +4,29 @@ where
     F: Fn(&str) -> Option<String>,
 {
     let mut out = String::with_capacity(input.len());
-    let bytes = input.as_bytes();
-    let mut i = 0;
+    let mut rest = input;
 
-    while i < bytes.len() {
-        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
-            if let Some(rel_end) = input[i + 2..].find('}') {
-                let expr = &input[i + 2..i + 2 + rel_end];
-                if let Some((var, default)) = expr.split_once(':') {
-                    match lookup(var) {
-                        Some(v) if !v.is_empty() => out.push_str(&v),
-                        _ => out.push_str(default),
-                    }
-                } else if let Some(v) = lookup(expr) {
-                    out.push_str(&v);
-                }
-                i += 2 + rel_end + 1;
-                continue;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find('}') else {
+            // Unterminated `${`: keep the remainder verbatim.
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let expr = &after_open[..end];
+        if let Some((var, default)) = expr.split_once(':') {
+            match lookup(var) {
+                Some(v) if !v.is_empty() => out.push_str(&v),
+                _ => out.push_str(default),
             }
+        } else if let Some(v) = lookup(expr) {
+            out.push_str(&v);
         }
-        let ch = input[i..].chars().next().expect("valid utf8");
-        out.push(ch);
-        i += ch.len_utf8();
+        rest = &after_open[end + 1..];
     }
 
+    out.push_str(rest);
     out
 }
 

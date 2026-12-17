@@ -46,7 +46,11 @@ impl CapabilitiesCache {
     pub fn new(ttl: Duration, executor: Arc<HttpExecutor>, stdio: StdioPool) -> Self {
         Self {
             entries: Arc::new(RwLock::new(HashMap::new())),
-            ttl: if ttl.is_zero() { Duration::from_secs(300) } else { ttl },
+            ttl: if ttl.is_zero() {
+                Duration::from_secs(300)
+            } else {
+                ttl
+            },
             executor,
             stdio,
         }
@@ -93,7 +97,11 @@ impl CapabilitiesCache {
     }
 
     pub async fn invalidate(&self, tenant: &str, name: &str) {
-        let t = if tenant.trim().is_empty() { "default" } else { tenant };
+        let t = if tenant.trim().is_empty() {
+            "default"
+        } else {
+            tenant
+        };
         self.entries
             .write()
             .await
@@ -254,13 +262,19 @@ impl CapabilitiesCache {
                 .await
             {
                 Ok(resp) => {
-                    if let Some(arr) = resp.result.as_ref().and_then(|r| r.get("tools")).and_then(Value::as_array) {
+                    if let Some(arr) = resp
+                        .result
+                        .as_ref()
+                        .and_then(|r| r.get("tools"))
+                        .and_then(Value::as_array)
+                    {
                         let mut filtered_tools = arr.clone();
                         ms.apply_tools_list_policy(&mut filtered_tools);
                         for mut v in filtered_tools {
                             if let Some(obj) = v.as_object_mut() {
                                 obj.entry("enabled").or_insert(Value::Bool(true));
-                                obj.entry("lastSynced").or_insert_with(|| Value::String(now.clone()));
+                                obj.entry("lastSynced")
+                                    .or_insert_with(|| Value::String(now.clone()));
                             }
                             out.tools.push(v);
                         }
@@ -292,7 +306,8 @@ impl CapabilitiesCache {
                 for item in arr {
                     let mut v = item.clone();
                     if let Some(obj) = v.as_object_mut() {
-                        obj.entry("lastSynced").or_insert_with(|| Value::String(now.clone()));
+                        obj.entry("lastSynced")
+                            .or_insert_with(|| Value::String(now.clone()));
                     }
                     out.prompts.push(v);
                 }
@@ -367,9 +382,7 @@ impl CapabilitiesCache {
                 return Err(e);
             }
             Err(_) => {
-                return Err(CoreError::Upstream(
-                    "upstream probe timed out after 15s".into(),
-                ));
+                return Err(CoreError::Upstream("upstream probe timed out after 15s".into()));
             }
         };
         if uses_req {
@@ -390,9 +403,10 @@ impl CapabilitiesCache {
         if ms.server_type == "stdio" {
             self.stdio.call(ms, rpc).await
         } else {
-            let url = ms.url.as_deref().ok_or_else(|| {
-                CoreError::BadRequest(format!("missing {} url", ms.server_type))
-            })?;
+            let url = ms
+                .url
+                .as_deref()
+                .ok_or_else(|| CoreError::BadRequest(format!("missing {} url", ms.server_type)))?;
             let opts = ProxyUpstreamOptions {
                 server_config: Some(&ms.config),
                 configured_headers: Some(&ms.headers),

@@ -13,6 +13,13 @@ use crate::redis_client::UniversalRedis;
 
 pub type NotifyFuture<'a> = Pin<Box<dyn Future<Output = Result<(), StoreError>> + Send + 'a>>;
 
+/// Broadcasts a local reload tick; having zero active subscribers is benign at startup/shutdown.
+fn publish_local(tx: &broadcast::Sender<()>) {
+    if let Err(err) = tx.send(()) {
+        tracing::trace!(error = %err, "no active local reload subscribers");
+    }
+}
+
 pub trait ReloadNotifier: Send + Sync {
     fn notify_reload(&self) -> NotifyFuture<'_>;
     /// Sends a typed config update matching `unla`'s `Notifier.NotifyUpdate(ctx, cfg)`:
@@ -49,7 +56,7 @@ impl LocalNotifier {
 impl ReloadNotifier for LocalNotifier {
     fn notify_reload(&self) -> NotifyFuture<'_> {
         Box::pin(async move {
-            let _ = self.tx.send(());
+            publish_local(&self.tx);
             Ok(())
         })
     }
@@ -59,7 +66,7 @@ impl ReloadNotifier for LocalNotifier {
     }
 
     fn trigger_local(&self) {
-        let _ = self.tx.send(());
+        publish_local(&self.tx);
     }
 }
 
@@ -79,7 +86,7 @@ impl SignalNotifier {
                 use tokio::signal::unix::{SignalKind, signal};
                 if let Ok(mut sig) = signal(SignalKind::hangup()) {
                     while sig.recv().await.is_some() {
-                        let _ = tx_bg.send(());
+                        publish_local(&tx_bg);
                     }
                 }
             });
@@ -94,9 +101,9 @@ impl SignalNotifier {
 impl ReloadNotifier for SignalNotifier {
     fn notify_reload(&self) -> NotifyFuture<'_> {
         Box::pin(async move {
-            let raw = tokio::fs::read_to_string(&self.pid_file)
-                .await
-                .map_err(|e| StoreError::Internal(format!("read pid file '{}': {e}", self.pid_file.display())))?;
+            let raw = tokio::fs::read_to_string(&self.pid_file).await.map_err(|e| {
+                StoreError::Internal(format!("read pid file '{}': {e}", self.pid_file.display()))
+            })?;
             let pid: u32 = raw
                 .trim()
                 .parse()
@@ -107,7 +114,9 @@ impl ReloadNotifier for SignalNotifier {
                 .await
                 .map_err(|e| StoreError::Internal(format!("send SIGHUP: {e}")))?;
             if !status.success() {
-                return Err(StoreError::Internal(format!("kill -HUP {pid} exited with {status}")));
+                return Err(StoreError::Internal(format!(
+                    "kill -HUP {pid} exited with {status}"
+                )));
             }
             Ok(())
         })
@@ -118,7 +127,7 @@ impl ReloadNotifier for SignalNotifier {
     }
 
     fn trigger_local(&self) {
-        let _ = self.tx.send(());
+        publish_local(&self.tx);
     }
 }
 
@@ -144,7 +153,7 @@ impl ReloadNotifier for ApiNotifier {
     fn notify_reload(&self) -> NotifyFuture<'_> {
         Box::pin(async move {
             if self.target_url.is_empty() {
-                let _ = self.tx.send(());
+                publish_local(&self.tx);
                 return Ok(());
             }
             let resp = self
@@ -154,7 +163,10 @@ impl ReloadNotifier for ApiNotifier {
                 .await
                 .map_err(|e| StoreError::Internal(format!("api notifier post: {e}")))?;
             if !resp.status().is_success() {
-                return Err(StoreError::Internal(format!("api notifier status {}", resp.status())));
+                return Err(StoreError::Internal(format!(
+                    "api notifier status {}",
+                    resp.status()
+                )));
             }
             Ok(())
         })
@@ -165,7 +177,7 @@ impl ReloadNotifier for ApiNotifier {
     }
 
     fn trigger_local(&self) {
-        let _ = self.tx.send(());
+        publish_local(&self.tx);
     }
 }
 
@@ -178,7 +190,11 @@ pub struct RedisNotifier {
 }
 
 impl RedisNotifier {
-    pub fn from_config(cfg: &RedisCommonConfig, stream_name: impl Into<String>, listen: bool) -> Result<Self, StoreError> {
+    pub fn from_config(
+        cfg: &RedisCommonConfig,
+        stream_name: impl Into<String>,
+        listen: bool,
+    ) -> Result<Self, StoreError> {
         let redis = UniversalRedis::from_config(cfg).map_err(StoreError::Internal)?;
         Ok(Self::with_client(redis, stream_name, listen))
     }
@@ -203,7 +219,7 @@ impl RedisNotifier {
                         Ok(entries) => {
                             for (msg_id, _fields) in entries {
                                 last_id = msg_id;
-                                let _ = tx_bg.send(());
+                                publish_local(&tx_bg);
                             }
                         }
                         Err(e) => {
@@ -215,7 +231,11 @@ impl RedisNotifier {
             });
         }
 
-        Self { redis, stream_name, tx }
+        Self {
+            redis,
+            stream_name,
+            tx,
+        }
     }
 }
 
@@ -233,8 +253,7 @@ impl ReloadNotifier for RedisNotifier {
                 None => "null".to_string(),
             };
             let ts = Utc::now().timestamp().to_string();
-            let _ = self
-                .redis
+            self.redis
                 .xadd_maxlen(&self.stream_name, 1, &[("config", &payload), ("timestamp", &ts)])
                 .await
                 .map_err(StoreError::Internal)?;
@@ -251,7 +270,7 @@ impl ReloadNotifier for RedisNotifier {
     }
 
     fn trigger_local(&self) {
-        let _ = self.tx.send(());
+        publish_local(&self.tx);
     }
 }
 
@@ -269,7 +288,7 @@ impl CompositeNotifier {
             let tx_bg = tx.clone();
             tokio::spawn(async move {
                 while rx.recv().await.is_ok() {
-                    let _ = tx_bg.send(());
+                    publish_local(&tx_bg);
                 }
             });
         }
@@ -313,7 +332,7 @@ impl ReloadNotifier for CompositeNotifier {
         for c in &self.children {
             c.trigger_local();
         }
-        let _ = self.tx.send(());
+        publish_local(&self.tx);
     }
 }
 

@@ -62,7 +62,9 @@ pub fn parse(input: &str) -> Result<Vec<Node>, TemplateError> {
     let mut pos = 0;
     let (nodes, stop) = parse_block(&tokens, &mut pos, false)?;
     if stop.is_some() {
-        return Err(TemplateError::Parse("unexpected {{else}} or {{end}} at top level".into()));
+        return Err(TemplateError::Parse(
+            "unexpected {{else}} or {{end}} at top level".into(),
+        ));
     }
     Ok(nodes)
 }
@@ -86,12 +88,14 @@ fn tokenize(input: &str) -> Result<Vec<RawToken>, TemplateError> {
         }
 
         let after_open = &rest[start + 2..];
-        let (trim_prev_right, after_trim) =
-            if let Some(s) = after_open.strip_prefix('-').filter(|s| s.starts_with(char::is_whitespace)) {
-                (true, s)
-            } else {
-                (false, after_open)
-            };
+        let (trim_prev_right, after_trim) = if let Some(s) = after_open
+            .strip_prefix('-')
+            .filter(|s| s.starts_with(char::is_whitespace))
+        {
+            (true, s)
+        } else {
+            (false, after_open)
+        };
 
         if trim_prev_right {
             text = text.trim_end();
@@ -100,10 +104,13 @@ fn tokenize(input: &str) -> Result<Vec<RawToken>, TemplateError> {
             tokens.push(RawToken::Text(text.to_string()));
         }
 
-        let end = find_action_end(after_trim)
-            .ok_or_else(|| TemplateError::Parse("unclosed '{{' action".into()))?;
+        let end =
+            find_action_end(after_trim).ok_or_else(|| TemplateError::Parse("unclosed '{{' action".into()))?;
         let mut action = &after_trim[..end];
-        if let Some(stripped) = action.strip_suffix('-').filter(|s| s.ends_with(char::is_whitespace)) {
+        if let Some(stripped) = action
+            .strip_suffix('-')
+            .filter(|s| s.ends_with(char::is_whitespace))
+        {
             trim_next_left = true;
             action = stripped;
         }
@@ -148,7 +155,11 @@ enum StopKind {
     ElseIf(String),
 }
 
-fn parse_block(tokens: &[RawToken], pos: &mut usize, inside_block: bool) -> Result<(Vec<Node>, Option<StopKind>), TemplateError> {
+fn parse_block(
+    tokens: &[RawToken],
+    pos: &mut usize,
+    inside_block: bool,
+) -> Result<(Vec<Node>, Option<StopKind>), TemplateError> {
     let mut nodes = Vec::new();
     while *pos < tokens.len() {
         match &tokens[*pos] {
@@ -192,7 +203,9 @@ fn parse_block(tokens: &[RawToken], pos: &mut usize, inside_block: bool) -> Resu
                             Some(StopKind::Else) => {
                                 let (eb, s2) = parse_block(tokens, pos, true)?;
                                 if !matches!(s2, Some(StopKind::End)) {
-                                    return Err(TemplateError::Parse("expected {{end}} after {{else}}".into()));
+                                    return Err(TemplateError::Parse(
+                                        "expected {{end}} after {{else}}".into(),
+                                    ));
                                 }
                                 else_branch = eb;
                                 break;
@@ -203,7 +216,10 @@ fn parse_block(tokens: &[RawToken], pos: &mut usize, inside_block: bool) -> Resu
                             None => return Err(TemplateError::Parse("unclosed {{if}}".into())),
                         }
                     }
-                    nodes.push(Node::If { branches, else_branch });
+                    nodes.push(Node::If {
+                        branches,
+                        else_branch,
+                    });
                 } else if let Some(range_str) = strip_kw(act, "range") {
                     let (key_var, val_var, pipeline) = parse_range_header(range_str)?;
                     let (body, stop) = parse_block(tokens, pos, true)?;
@@ -295,7 +311,9 @@ fn strip_kw<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
 fn parse_quoted_name(s: &str) -> Result<String, TemplateError> {
     let (name, rest) = split_quoted_name(s)?;
     if !rest.is_empty() {
-        return Err(TemplateError::Parse(format!("unexpected trailing tokens '{rest}'")));
+        return Err(TemplateError::Parse(format!(
+            "unexpected trailing tokens '{rest}'"
+        )));
     }
     Ok(name)
 }
@@ -322,7 +340,9 @@ fn split_quoted_name(s: &str) -> Result<(String, &str), TemplateError> {
         }
         return Err(TemplateError::Parse("unclosed backtick in template name".into()));
     }
-    Err(TemplateError::Parse(format!("expected quoted template name, got '{s}'")))
+    Err(TemplateError::Parse(format!(
+        "expected quoted template name, got '{s}'"
+    )))
 }
 
 fn parse_range_header(s: &str) -> Result<(Option<String>, Option<String>, Pipeline), TemplateError> {
@@ -433,17 +453,17 @@ fn find_matching_paren(s: &str) -> Option<usize> {
 }
 
 fn parse_expr(s: &str) -> Result<Expr, TemplateError> {
-    if s.starts_with('(') {
-        if let Some(close_idx) = find_matching_paren(s) {
-            let inner = &s[1..close_idx];
-            let suffix = &s[close_idx + 1..];
-            if suffix.is_empty() {
-                return Ok(Expr::Paren(parse_pipeline(inner)?, Vec::new()));
-            }
-            if let Some(rest) = suffix.strip_prefix('.') {
-                let segs: Vec<String> = rest.split('.').map(ToOwned::to_owned).collect();
-                return Ok(Expr::Paren(parse_pipeline(inner)?, segs));
-            }
+    if s.starts_with('(')
+        && let Some(close_idx) = find_matching_paren(s)
+    {
+        let inner = &s[1..close_idx];
+        let suffix = &s[close_idx + 1..];
+        if suffix.is_empty() {
+            return Ok(Expr::Paren(parse_pipeline(inner)?, Vec::new()));
+        }
+        if let Some(rest) = suffix.strip_prefix('.') {
+            let segs: Vec<String> = rest.split('.').map(ToOwned::to_owned).collect();
+            return Ok(Expr::Paren(parse_pipeline(inner)?, segs));
         }
     }
     if s.starts_with('"') && s.ends_with('"') && s.len() >= 2 {

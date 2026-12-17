@@ -167,7 +167,10 @@ async fn query_applied_versions(db: &DatabaseConnection) -> Result<HashMap<Strin
         Ok(r) => r,
         Err(e) => {
             let msg = e.to_string().to_ascii_lowercase();
-            if msg.contains("no such table") || msg.contains("doesn't exist") || msg.contains("does not exist") {
+            if msg.contains("no such table")
+                || msg.contains("doesn't exist")
+                || msg.contains("does not exist")
+            {
                 return Ok(HashMap::new());
             }
             return Err(format!("query schema_migrations: {e}"));
@@ -703,7 +706,12 @@ async fn migrate_0001_initial_unla_schema(db: &DatabaseConnection) -> Result<(),
 }
 
 async fn migrate_0002_prompts_and_chat_reasoning(db: &DatabaseConnection) -> Result<(), String> {
-    add_column_if_missing(db, "mcp_configs", ColumnDef::new(Alias::new("prompts")).text().null().to_owned()).await?;
+    add_column_if_missing(
+        db,
+        "mcp_configs",
+        ColumnDef::new(Alias::new("prompts")).text().null().to_owned(),
+    )
+    .await?;
     add_column_if_missing(
         db,
         "mcp_config_versions",
@@ -713,7 +721,10 @@ async fn migrate_0002_prompts_and_chat_reasoning(db: &DatabaseConnection) -> Res
     add_column_if_missing(
         db,
         "messages",
-        ColumnDef::new(Alias::new("reasoning_content")).text().null().to_owned(),
+        ColumnDef::new(Alias::new("reasoning_content"))
+            .text()
+            .null()
+            .to_owned(),
     )
     .await?;
     Ok(())
@@ -723,7 +734,10 @@ async fn migrate_0003_tenant_jwt_secret_key(db: &DatabaseConnection) -> Result<(
     add_column_if_missing(
         db,
         "tenants",
-        ColumnDef::new(Alias::new("jwt_secret_key")).text().null().to_owned(),
+        ColumnDef::new(Alias::new("jwt_secret_key"))
+            .text()
+            .null()
+            .to_owned(),
     )
     .await?;
     Ok(())

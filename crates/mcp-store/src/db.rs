@@ -257,7 +257,8 @@ fn serialize_parts(cfg: &MCPConfig) -> Result<SerializedParts, StoreError> {
     let servers = serde_json::to_string(&cfg.servers).map_err(|e| StoreError::Internal(e.to_string()))?;
     let tools = serde_json::to_string(&cfg.tools).map_err(|e| StoreError::Internal(e.to_string()))?;
     let prompts = serde_json::to_string(&cfg.prompts).map_err(|e| StoreError::Internal(e.to_string()))?;
-    let mcp_servers = serde_json::to_string(&cfg.mcp_servers).map_err(|e| StoreError::Internal(e.to_string()))?;
+    let mcp_servers =
+        serde_json::to_string(&cfg.mcp_servers).map_err(|e| StoreError::Internal(e.to_string()))?;
     // Exact Unla hash formula (`unla/internal/mcp/storage/model.go:240`).
     let mut hasher = Sha256::new();
     hasher.update(format!("{routers}{servers}{tools}{prompts}{mcp_servers}").as_bytes());
@@ -272,6 +273,10 @@ fn serialize_parts(cfg: &MCPConfig) -> Result<SerializedParts, StoreError> {
     })
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "maps denormalized config version columns without extra allocations"
+)]
 fn parse_parts_into_cfg(
     tenant: String,
     name: String,
@@ -400,8 +405,8 @@ impl ConfigStore for DbStore {
     fn list(&self, tenant: Option<&str>) -> BoxFuture<'_, Result<Vec<MCPConfig>, StoreError>> {
         let tenant = tenant.map(ToOwned::to_owned);
         Box::pin(async move {
-            let mut q = mcp_config_entity::Entity::find()
-                .filter(mcp_config_entity::Column::DeletedAt.is_null());
+            let mut q =
+                mcp_config_entity::Entity::find().filter(mcp_config_entity::Column::DeletedAt.is_null());
             if let Some(t) = tenant {
                 q = q.filter(mcp_config_entity::Column::Tenant.eq(t));
             }
@@ -473,7 +478,10 @@ impl ConfigStore for DbStore {
 
             let next_ver = match existing {
                 Some(row) if row.deleted_at.is_none() => {
-                    return Err(StoreError::Conflict(format!("config '{}/{}'", cfg.tenant, cfg.name)));
+                    return Err(StoreError::Conflict(format!(
+                        "config '{}/{}'",
+                        cfg.tenant, cfg.name
+                    )));
                 }
                 Some(row) => {
                     // Restore soft-deleted record preserving `created_at` (matching `unla/internal/mcp/storage/db.go:83-108`).
@@ -566,7 +574,10 @@ impl ConfigStore for DbStore {
                 .await
                 .map_err(|e| StoreError::Internal(format!("query mcp_config: {e}")))?
             else {
-                return Err(StoreError::NotFound(format!("config '{}/{}'", cfg.tenant, cfg.name)));
+                return Err(StoreError::NotFound(format!(
+                    "config '{}/{}'",
+                    cfg.tenant, cfg.name
+                )));
             };
 
             let mut am: mcp_config_entity::ActiveModel = existing.into();
@@ -713,7 +724,11 @@ impl ConfigStore for DbStore {
         })
     }
 
-    fn list_versions(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
+    fn list_versions(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
         let tenant = tenant_or_default(tenant);
         let name = name.to_string();
         Box::pin(async move {

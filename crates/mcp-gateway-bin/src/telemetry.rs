@@ -66,9 +66,8 @@ impl LogTimezone {
         }
         // Common IANA zone names used in Unla deployments
         let secs = match s {
-            "Asia/Shanghai" | "Asia/Chongqing" | "Asia/Hong_Kong" | "Asia/Singapore" | "Asia/Taipei" | "PRC" => {
-                Some(8 * 3600)
-            }
+            "Asia/Shanghai" | "Asia/Chongqing" | "Asia/Hong_Kong" | "Asia/Singapore" | "Asia/Taipei"
+            | "PRC" => Some(8 * 3600),
             "Asia/Tokyo" | "Asia/Seoul" => Some(9 * 3600),
             "Asia/Kolkata" | "Asia/Calcutta" => Some(5 * 3600 + 1800),
             "Asia/Dubai" => Some(4 * 3600),
@@ -120,10 +119,7 @@ fn parse_fixed_offset(s: &str) -> Option<FixedOffset> {
 /// format string. Returns `None` for empty or standard RFC3339 layouts.
 pub fn go_time_format_to_chrono(go_fmt: &str) -> Option<String> {
     let f = go_fmt.trim();
-    if f.is_empty()
-        || f.eq_ignore_ascii_case("rfc3339")
-        || f == "2006-01-02T15:04:05Z07:00"
-    {
+    if f.is_empty() || f.eq_ignore_ascii_case("rfc3339") || f == "2006-01-02T15:04:05Z07:00" {
         return None;
     }
     if f.contains('%') {
@@ -154,22 +150,16 @@ pub fn go_time_format_to_chrono(go_fmt: &str) -> Option<String> {
         ("pm", "%P"),
     ];
     let mut out = String::with_capacity(f.len() + 8);
-    let mut i = 0;
-    while i < f.len() {
-        let rest = &f[i..];
-        let mut matched = false;
-        for (go_tok, chrono_tok) in tokens {
-            if rest.starts_with(go_tok) {
-                out.push_str(chrono_tok);
-                i += go_tok.len();
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            let ch = rest.chars().next().unwrap();
+    let mut rest = f;
+    while !rest.is_empty() {
+        if let Some((go_tok, chrono_tok)) = tokens.iter().find(|(go_tok, _)| rest.starts_with(go_tok)) {
+            out.push_str(chrono_tok);
+            rest = &rest[go_tok.len()..];
+        } else if let Some(ch) = rest.chars().next() {
             out.push(ch);
-            i += ch.len_utf8();
+            rest = &rest[ch.len_utf8()..];
+        } else {
+            break;
         }
     }
     Some(out)
@@ -255,7 +245,8 @@ impl Visit for JsonFieldVisitor {
         if field.name() == "message" {
             self.message = Some(rendered);
         } else {
-            self.fields.insert(field.name().to_string(), Value::String(rendered));
+            self.fields
+                .insert(field.name().to_string(), Value::String(rendered));
         }
     }
 }
@@ -371,30 +362,34 @@ impl RotatingFileInner {
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        let _ = self.file.flush();
+        self.file.flush()?;
         if self.max_backups > 0 {
             let oldest = backup_path(&self.path, self.max_backups, self.compress);
-            let _ = fs::remove_file(oldest);
+            if let Err(err) = fs::remove_file(&oldest)
+                && err.kind() != io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %oldest.display(), error = %err, "failed to remove oldest log backup");
+            }
             for i in (1..self.max_backups).rev() {
                 let src = backup_path(&self.path, i, self.compress);
                 let dst = backup_path(&self.path, i + 1, self.compress);
-                if src.exists() {
-                    let _ = fs::rename(src, dst);
+                if src.exists()
+                    && let Err(err) = fs::rename(&src, &dst)
+                {
+                    tracing::warn!(from = %src.display(), to = %dst.display(), error = %err, "failed to rotate log backup");
                 }
             }
             if self.path.exists() {
                 if self.compress {
                     let dst = backup_path(&self.path, 1, true);
-                    if let Ok(raw) = fs::read(&self.path)
-                        && let Ok(out_file) = File::create(&dst)
-                    {
-                        let mut enc = GzEncoder::new(out_file, Compression::default());
-                        let _ = enc.write_all(&raw);
-                        let _ = enc.finish();
-                    }
-                    let _ = fs::remove_file(&self.path);
+                    let raw = fs::read(&self.path)?;
+                    let out_file = File::create(&dst)?;
+                    let mut enc = GzEncoder::new(out_file, Compression::default());
+                    enc.write_all(&raw)?;
+                    enc.finish()?;
+                    fs::remove_file(&self.path)?;
                 } else {
-                    let _ = fs::rename(&self.path, backup_path(&self.path, 1, false));
+                    fs::rename(&self.path, backup_path(&self.path, 1, false))?;
                 }
             }
         }
@@ -407,8 +402,9 @@ impl RotatingFileInner {
                     && let Ok(modified) = meta.modified()
                     && let Ok(age) = now.duration_since(modified)
                     && age > max_age
+                    && let Err(err) = fs::remove_file(&p)
                 {
-                    let _ = fs::remove_file(p);
+                    tracing::warn!(path = %p.display(), error = %err, "failed to remove expired log backup");
                 }
             }
         }
@@ -451,7 +447,11 @@ impl RotatingFileWriter {
         max_age_days: u64,
         compress: bool,
     ) -> io::Result<Self> {
-        let max_bytes = if max_bytes == 0 { 100 * 1024 * 1024 } else { max_bytes };
+        let max_bytes = if max_bytes == 0 {
+            100 * 1024 * 1024
+        } else {
+            max_bytes
+        };
         let inner = RotatingFileInner::open(path.as_ref(), max_bytes, max_backups, max_age_days, compress)?;
         Ok(Self {
             inner: Arc::new(Mutex::new(inner)),

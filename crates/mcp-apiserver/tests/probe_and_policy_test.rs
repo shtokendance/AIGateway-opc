@@ -69,7 +69,9 @@ async fn spawn_mock_sse_server() -> std::net::SocketAddr {
                 let mut buf = Vec::new();
                 let mut tmp = [0u8; 4096];
                 let header_end = loop {
-                    let Ok(n) = stream.read(&mut tmp).await else { return };
+                    let Ok(n) = stream.read(&mut tmp).await else {
+                        return;
+                    };
                     if n == 0 {
                         return;
                     }
@@ -99,12 +101,16 @@ async fn spawn_mock_sse_server() -> std::net::SocketAddr {
                         .lines()
                         .find_map(|l| {
                             let (k, v) = l.split_once(':')?;
-                            k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok())?
+                            k.trim()
+                                .eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse::<usize>().ok())?
                         })
                         .unwrap_or(0);
                     let body_start = header_end + 4;
                     while buf.len() < body_start + content_len {
-                        let Ok(n) = stream.read(&mut tmp).await else { return };
+                        let Ok(n) = stream.read(&mut tmp).await else {
+                            return;
+                        };
                         if n == 0 {
                             break;
                         }
@@ -270,9 +276,14 @@ async fn capabilities_cache_and_probe_endpoint_cover_http_sse_stdio_acl_and_rbac
     auth.create_tenant("team-b".into(), "/team-b".into(), "Other".into())
         .await
         .unwrap();
-    auth.create_user("normal-user".into(), "pass".into(), "normal".into(), vec!["default".into()])
-        .await
-        .unwrap();
+    auth.create_user(
+        "normal-user".into(),
+        "pass".into(),
+        "normal".into(),
+        vec!["default".into()],
+    )
+    .await
+    .unwrap();
 
     let exec = Arc::new(HttpExecutor::new(InternalNetworkAcl::disabled()).unwrap());
     let stdio = StdioPool::new();

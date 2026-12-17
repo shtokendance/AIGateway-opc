@@ -24,9 +24,12 @@ impl InternalNetworkAcl {
 
     fn allows_host(&self, host: &str) -> bool {
         let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
-        self.allowlist
-            .iter()
-            .any(|entry| entry.trim().trim_end_matches('.').eq_ignore_ascii_case(&normalized))
+        self.allowlist.iter().any(|entry| {
+            entry
+                .trim()
+                .trim_end_matches('.')
+                .eq_ignore_ascii_case(&normalized)
+        })
     }
 
     fn allows_ip(&self, ip: IpAddr) -> bool {
@@ -61,10 +64,11 @@ impl InternalNetworkAcl {
         if host.eq_ignore_ascii_case("localhost") || host.ends_with(".local") {
             return Err(CoreError::ForbiddenAcl(format!("host '{host}' is internal")));
         }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if !self.allows_ip(ip) && is_internal_ip(ip) {
-                return Err(CoreError::ForbiddenAcl(format!("ip '{ip}' is internal")));
-            }
+        if let Ok(ip) = host.parse::<IpAddr>()
+            && !self.allows_ip(ip)
+            && is_internal_ip(ip)
+        {
+            return Err(CoreError::ForbiddenAcl(format!("ip '{ip}' is internal")));
         }
         Ok(())
     }
@@ -73,7 +77,10 @@ impl InternalNetworkAcl {
     /// and returns `Some((host, first_validated_addr))` when DNS resolution was performed
     /// so callers can pin the connection against DNS-rebinding TOCTOU attacks
     /// (aligned with `unla/internal/core/internal_network.go:validateToolEndpoint`).
-    pub async fn resolve_and_check_async(&self, raw_url: &str) -> Result<Option<(String, SocketAddr)>, CoreError> {
+    pub async fn resolve_and_check_async(
+        &self,
+        raw_url: &str,
+    ) -> Result<Option<(String, SocketAddr)>, CoreError> {
         self.check_url(raw_url)?;
         if !self.enabled {
             return Ok(None);
@@ -92,7 +99,9 @@ impl InternalNetworkAcl {
             .map_err(|e| CoreError::Upstream(format!("dns lookup failed for '{host}': {e}")))?
             .collect();
         if addrs.is_empty() {
-            return Err(CoreError::Upstream(format!("dns lookup returned no addresses for '{host}'")));
+            return Err(CoreError::Upstream(format!(
+                "dns lookup returned no addresses for '{host}'"
+            )));
         }
         for addr in &addrs {
             let ip = addr.ip();

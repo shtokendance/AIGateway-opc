@@ -102,10 +102,7 @@ impl UniversalRedis {
         match ctype.as_str() {
             "cluster" => {
                 // Cluster mode does not support SELECT db (matching Unla `if clusterType != "cluster"`).
-                let urls: Vec<String> = addrs
-                    .iter()
-                    .map(|a| format_node_url(a, "", "", None))
-                    .collect();
+                let urls: Vec<String> = addrs.iter().map(|a| format_node_url(a, "", "", None)).collect();
                 let mut builder = ClusterClientBuilder::new(urls);
                 if !cfg.username.is_empty() && cfg.username != "default" {
                     builder = builder.username(cfg.username.clone());
@@ -143,7 +140,9 @@ impl UniversalRedis {
                     SentinelServerType::Master,
                 )
                 .map_err(|e| format!("redis sentinel client init: {e}"))?;
-                Ok(Self::new_with_backend(RedisBackend::Sentinel(Arc::new(Mutex::new(client)))))
+                Ok(Self::new_with_backend(RedisBackend::Sentinel(Arc::new(
+                    Mutex::new(client),
+                ))))
             }
             _ => {
                 let url = format_node_url(&addrs[0], &cfg.username, &cfg.password, Some(cfg.db));
@@ -256,7 +255,9 @@ impl UniversalRedis {
         if ttl_secs == 0 {
             return Ok(());
         }
-        let _: i64 = self.query_shared(redis::cmd("EXPIRE").arg(key).arg(ttl_secs)).await?;
+        let _: i64 = self
+            .query_shared(redis::cmd("EXPIRE").arg(key).arg(ttl_secs))
+            .await?;
         Ok(())
     }
 
@@ -270,7 +271,9 @@ impl UniversalRedis {
     }
 
     pub async fn sismember(&self, key: &str, member: &str) -> Result<bool, String> {
-        let n: i64 = self.query_shared(redis::cmd("SISMEMBER").arg(key).arg(member)).await?;
+        let n: i64 = self
+            .query_shared(redis::cmd("SISMEMBER").arg(key).arg(member))
+            .await?;
         Ok(n > 0)
     }
 
@@ -333,7 +336,10 @@ impl RedisStreamReader {
         if self.conn.is_none() {
             self.conn = Some(self.client.fresh_conn().await?);
         }
-        let conn = self.conn.as_mut().expect("redis stream connection initialized");
+        let conn = self
+            .conn
+            .as_mut()
+            .ok_or_else(|| "redis stream connection unavailable".to_string())?;
         match xread_block_on_conn(conn, stream, last_id, block_ms).await {
             Ok(entries) => Ok(entries),
             Err(e) => {

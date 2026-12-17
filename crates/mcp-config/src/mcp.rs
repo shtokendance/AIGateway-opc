@@ -117,12 +117,18 @@ impl MCPConfig {
         let mut server_names = HashSet::new();
         for s in &self.servers {
             if !server_names.insert(s.name.as_str()) {
-                return Err(ConfigError::Validation(format!("duplicate server name: {}", s.name)));
+                return Err(ConfigError::Validation(format!(
+                    "duplicate server name: {}",
+                    s.name
+                )));
             }
         }
         for ms in &self.mcp_servers {
             if !server_names.insert(ms.name.as_str()) {
-                return Err(ConfigError::Validation(format!("duplicate mcpServer name: {}", ms.name)));
+                return Err(ConfigError::Validation(format!(
+                    "duplicate mcpServer name: {}",
+                    ms.name
+                )));
             }
             ms.validate()?;
         }
@@ -139,7 +145,10 @@ impl MCPConfig {
         let mut tool_names = HashSet::new();
         for t in &self.tools {
             if !tool_names.insert(t.name.as_str()) {
-                return Err(ConfigError::Validation(format!("duplicate tool name: {}", t.name)));
+                return Err(ConfigError::Validation(format!(
+                    "duplicate tool name: {}",
+                    t.name
+                )));
             }
             for arg in &t.args {
                 match arg.position.as_str() {
@@ -560,11 +569,7 @@ impl MCPServerConfig {
     }
 }
 
-fn merge_json_object(
-    target: &mut Map<String, Value>,
-    field: &str,
-    patch: Option<&BTreeMap<String, Value>>,
-) {
+fn merge_json_object(target: &mut Map<String, Value>, field: &str, patch: Option<&BTreeMap<String, Value>>) {
     let Some(patch) = patch.filter(|m| !m.is_empty()) else {
         return;
     };
@@ -608,7 +613,12 @@ pub struct ArgConfig {
 pub struct ItemsConfig {
     #[serde(rename = "type", default)]
     pub item_type: String,
-    #[serde(rename = "enum", alias = "enumValues", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "enum",
+        alias = "enumValues",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub enum_values: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<BTreeMap<String, Value>>,
@@ -743,15 +753,11 @@ impl ToolConfig {
             prop.insert("description".into(), Value::String(arg.description.clone()));
 
             if arg.arg_type == "array" {
-                let items_val = arg
-                    .items
-                    .as_ref()
-                    .map(items_config_to_json)
-                    .unwrap_or_else(|| {
-                        let mut empty = Map::new();
-                        empty.insert("type".into(), Value::String(String::new()));
-                        Value::Object(empty)
-                    });
+                let items_val = arg.items.as_ref().map(items_config_to_json).unwrap_or_else(|| {
+                    let mut empty = Map::new();
+                    empty.insert("type".into(), Value::String(String::new()));
+                    Value::Object(empty)
+                });
                 prop.insert("items".into(), items_val);
             }
 
@@ -808,7 +814,10 @@ fn scalar_to_string(v: serde_yaml::Value) -> String {
         serde_yaml::Value::Bool(b) => b.to_string(),
         serde_yaml::Value::Number(n) => n.to_string(),
         serde_yaml::Value::String(s) => s,
-        other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_string(),
+        other => serde_yaml::to_string(&other)
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
     }
 }
 

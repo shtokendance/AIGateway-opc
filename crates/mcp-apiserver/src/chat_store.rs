@@ -217,7 +217,9 @@ impl ChatStore {
                     .filter(message_entity::Column::SessionId.eq(id))
                     .exec(&txn)
                     .await;
-                let _ = session_entity::Entity::delete_by_id(id.to_string()).exec(&txn).await;
+                let _ = session_entity::Entity::delete_by_id(id.to_string())
+                    .exec(&txn)
+                    .await;
                 let _ = txn.commit().await;
             }
             return;
@@ -263,7 +265,10 @@ impl ChatStore {
             .unwrap_or_default()
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "mirrors the full chat message persistence schema"
+    )]
     pub async fn append_message_full(
         &self,
         id: Option<String>,
@@ -350,7 +355,12 @@ impl ChatStore {
         msg
     }
 
-    pub async fn append_message(&self, session_id: Option<String>, role: String, content: String) -> ChatMessage {
+    pub async fn append_message(
+        &self,
+        session_id: Option<String>,
+        role: String,
+        content: String,
+    ) -> ChatMessage {
         self.append_message_full(None, session_id, role, content, None, None, None, None)
             .await
     }
@@ -370,10 +380,9 @@ impl ChatStore {
 
     pub async fn set_system_prompt(&self, prompt: String) {
         if let Some(db) = &self.db {
-            if let Ok(Some(existing)) =
-                chat_setting_entity::Entity::find_by_id("system_prompt".to_string())
-                    .one(&db.db)
-                    .await
+            if let Ok(Some(existing)) = chat_setting_entity::Entity::find_by_id("system_prompt".to_string())
+                .one(&db.db)
+                .await
             {
                 let mut am: chat_setting_entity::ActiveModel = existing.into();
                 am.v = Set(prompt);

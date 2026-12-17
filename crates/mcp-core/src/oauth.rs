@@ -52,7 +52,12 @@ where
     match val {
         serde_json::Value::Array(arr) => Ok(arr
             .into_iter()
-            .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(ToOwned::to_owned))
+            .filter_map(|v| {
+                v.as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            })
             .collect()),
         serde_json::Value::String(s) => Ok(s.split_whitespace().map(ToOwned::to_owned).collect()),
         _ => Ok(Vec::new()),
@@ -168,11 +173,17 @@ impl OAuthStore {
     async fn save_client(&self, client: OAuthClient) {
         if let Some(rc) = &self.redis {
             if let Ok(json) = serde_json::to_string(&client) {
-                let _ = rc.set_string(&format!("oauth:client:{}", client.client_id), &json, None).await;
+                let _ = rc
+                    .set_string(&format!("oauth:client:{}", client.client_id), &json, None)
+                    .await;
             }
             return;
         }
-        self.inner.write().await.clients.insert(client.client_id.clone(), client);
+        self.inner
+            .write()
+            .await
+            .clients
+            .insert(client.client_id.clone(), client);
     }
 
     async fn get_client(&self, client_id: &str) -> Option<OAuthClient> {
@@ -190,7 +201,9 @@ impl OAuthStore {
     async fn save_code(&self, code: String, rec: AuthorizationCode) {
         if let Some(rc) = &self.redis {
             if let Ok(json) = serde_json::to_string(&rec) {
-                let _ = rc.set_string(&format!("oauth:code:{code}"), &json, Some(600)).await;
+                let _ = rc
+                    .set_string(&format!("oauth:code:{code}"), &json, Some(600))
+                    .await;
             }
             return;
         }
@@ -215,7 +228,9 @@ impl OAuthStore {
         if let Some(rc) = &self.redis {
             if let Ok(json) = serde_json::to_string(&rec) {
                 let ttl = (rec.expires_at - Utc::now().timestamp()).max(1) as u64;
-                let _ = rc.set_string(&format!("oauth:token:{token}"), &json, Some(ttl)).await;
+                let _ = rc
+                    .set_string(&format!("oauth:token:{token}"), &json, Some(ttl))
+                    .await;
             }
             return;
         }
@@ -341,7 +356,9 @@ fn oauth_error(status: StatusCode, err_type: &str, desc: &str, code: &str) -> Re
 }
 
 async fn metadata(State(st): State<OAuthState>, headers: HeaderMap) -> Json<serde_json::Value> {
-    let base_url = if let Some(host) = headers.get(axum::http::header::HOST).and_then(|v| v.to_str().ok())
+    let base_url = if let Some(host) = headers
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
         && !host.is_empty()
     {
         let scheme = headers
@@ -424,7 +441,12 @@ async fn authorize_page(axum::extract::Query(q): axum::extract::Query<AuthorizeP
 
 async fn authorize_post(State(st): State<OAuthState>, Form(form): Form<AuthorizeParams>) -> Response {
     if form.client_id.is_empty() || form.redirect_uri.is_empty() || form.response_type.is_empty() {
-        return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "missing required parameters", "");
+        return oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "missing required parameters",
+            "",
+        );
     }
     if form.response_type != "code" {
         return oauth_error(
@@ -435,7 +457,12 @@ async fn authorize_post(State(st): State<OAuthState>, Form(form): Form<Authorize
         );
     }
     let Some(client) = st.store.get_client(&form.client_id).await else {
-        return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "unknown client_id", "");
+        return oauth_error(
+            StatusCode::UNAUTHORIZED,
+            "invalid_client",
+            "unknown client_id",
+            "",
+        );
     };
     if !is_valid_redirect_uri(&form.redirect_uri, &client.redirect_uris) {
         return oauth_error(
@@ -520,7 +547,9 @@ fn parse_basic_auth(headers: &HeaderMap) -> Option<(String, String)> {
     let raw = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())?;
-    let encoded = raw.strip_prefix("Basic ").or_else(|| raw.strip_prefix("basic "))?;
+    let encoded = raw
+        .strip_prefix("Basic ")
+        .or_else(|| raw.strip_prefix("basic "))?;
     let bytes = STANDARD.decode(encoded.trim().as_bytes()).ok()?;
     let decoded = String::from_utf8(bytes).ok()?;
     let (id, secret) = decoded.split_once(':')?;
@@ -546,7 +575,12 @@ async fn token_exchange(
         return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "unknown client", "");
     };
     if client.token_endpoint_auth_method != "none" && client.client_secret != form.client_secret {
-        return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "invalid client secret", "");
+        return oauth_error(
+            StatusCode::UNAUTHORIZED,
+            "invalid_client",
+            "invalid client secret",
+            "",
+        );
     }
 
     let now = Utc::now().timestamp();
@@ -569,7 +603,12 @@ async fn token_exchange(
                 );
             }
             if auth_code.client_id != client.client_id {
-                return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "client_id mismatch", "");
+                return oauth_error(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_client",
+                    "client_id mismatch",
+                    "",
+                );
             }
             if auth_code.redirect_uri != form.redirect_uri {
                 return oauth_error(
@@ -605,13 +644,28 @@ async fn token_exchange(
         }
         "refresh_token" => {
             let Some(rt) = st.store.get_refresh_token(&form.refresh_token).await else {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "invalid refresh_token", "");
+                return oauth_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "invalid refresh_token",
+                    "",
+                );
             };
             if rt.expires_at <= now {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "refresh_token expired", "");
+                return oauth_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "refresh_token expired",
+                    "",
+                );
             }
             if rt.client_id != client.client_id {
-                return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "client_id mismatch", "");
+                return oauth_error(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_client",
+                    "client_id mismatch",
+                    "",
+                );
             }
             (rt.client_id, rt.scope.join(" "), Some(form.refresh_token.clone()))
         }
@@ -695,7 +749,12 @@ struct RegisterRequest {
 
 async fn register_client(State(st): State<OAuthState>, Json(req): Json<RegisterRequest>) -> Response {
     if req.redirect_uris.is_empty() {
-        return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "redirect_uris is required", "");
+        return oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "redirect_uris is required",
+            "",
+        );
     }
     let now = Utc::now().timestamp();
     let client = OAuthClient {

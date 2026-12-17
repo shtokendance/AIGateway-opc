@@ -173,10 +173,7 @@ fn verify_password(plain: &str, stored: &str) -> bool {
 }
 
 fn tenant_model_to_rec(m: tenant_entity::Model) -> TenantRecord {
-    let secret = m
-        .jwt_secret_key
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
+    let secret = m.jwt_secret_key.map(|s| s.trim().to_string()).unwrap_or_default();
     let has_jwt_secret = !secret.is_empty();
     TenantRecord {
         id: m.id.as_u64(),
@@ -408,7 +405,11 @@ impl AuthStore {
         }
     }
 
-    pub async fn connect(db_cfg: &DatabaseConfig, admin_user: &str, admin_pass: &str) -> Result<Self, String> {
+    pub async fn connect(
+        db_cfg: &DatabaseConfig,
+        admin_user: &str,
+        admin_pass: &str,
+    ) -> Result<Self, String> {
         let db = AuthDb::connect(db_cfg).await?;
         db.ensure_defaults(admin_user, admin_pass).await?;
         Ok(Self {
@@ -425,7 +426,11 @@ impl AuthStore {
         self.authenticate_detailed(username, password).await.ok()
     }
 
-    pub async fn authenticate_detailed(&self, username: &str, password: &str) -> Result<UserRecord, AuthFailure> {
+    pub async fn authenticate_detailed(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<UserRecord, AuthFailure> {
         let Some(u) = self.get_user(username).await else {
             return Err(AuthFailure::InvalidCredentials);
         };
@@ -454,7 +459,10 @@ impl AuthStore {
 
     pub async fn get_user_by_id(&self, id: u64) -> Option<UserRecord> {
         if let Some(db) = &self.db {
-            let m = user_entity::Entity::find_by_id(FlexId::from(id)).one(&db.db).await.ok()??;
+            let m = user_entity::Entity::find_by_id(FlexId::from(id))
+                .one(&db.db)
+                .await
+                .ok()??;
             let tenants = db.tenant_names_for_user(m.id).await;
             return Some(user_model_to_rec(m, tenants));
         }
@@ -495,7 +503,10 @@ impl AuthStore {
             else {
                 return Vec::new();
             };
-            let links = user_tenant_entity::Entity::find().all(&db.db).await.unwrap_or_default();
+            let links = user_tenant_entity::Entity::find()
+                .all(&db.db)
+                .await
+                .unwrap_or_default();
             let tenants_by_id: HashMap<FlexId, String> = tenant_entity::Entity::find()
                 .all(&db.db)
                 .await
@@ -793,7 +804,8 @@ impl AuthStore {
         prefix: String,
         description: String,
     ) -> Result<TenantRecord, String> {
-        self.create_tenant_with_secret(name, prefix, description, None).await
+        self.create_tenant_with_secret(name, prefix, description, None)
+            .await
     }
 
     pub async fn create_tenant_with_secret(
@@ -836,7 +848,10 @@ impl AuthStore {
                 updated_at: Set(Some(now)),
                 ..Default::default()
             };
-            let inserted = am.insert(&db.db).await.map_err(|e| format!("insert tenant: {e}"))?;
+            let inserted = am
+                .insert(&db.db)
+                .await
+                .map_err(|e| format!("insert tenant: {e}"))?;
             return Ok(tenant_model_to_rec(inserted));
         }
 
@@ -926,7 +941,10 @@ impl AuthStore {
                 am.jwt_secret_key = Set(sec_opt);
             }
             am.updated_at = Set(Some(Utc::now()));
-            let updated = am.update(&db.db).await.map_err(|e| format!("update tenant: {e}"))?;
+            let updated = am
+                .update(&db.db)
+                .await
+                .map_err(|e| format!("update tenant: {e}"))?;
             return Ok(tenant_model_to_rec(updated));
         }
 

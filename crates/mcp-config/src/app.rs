@@ -13,22 +13,36 @@ pub fn parse_duration_str(raw: &str) -> Result<Duration, ConfigError> {
         return Ok(Duration::from_secs(0));
     }
     if let Some(v) = s.strip_suffix("ms") {
-        let n: u64 = v.trim().parse().map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
+        let n: u64 = v
+            .trim()
+            .parse()
+            .map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
         return Ok(Duration::from_millis(n));
     }
     if let Some(v) = s.strip_suffix('s') {
-        let n: u64 = v.trim().parse().map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
+        let n: u64 = v
+            .trim()
+            .parse()
+            .map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
         return Ok(Duration::from_secs(n));
     }
     if let Some(v) = s.strip_suffix('m') {
-        let n: u64 = v.trim().parse().map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
+        let n: u64 = v
+            .trim()
+            .parse()
+            .map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
         return Ok(Duration::from_secs(n * 60));
     }
     if let Some(v) = s.strip_suffix('h') {
-        let n: u64 = v.trim().parse().map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
+        let n: u64 = v
+            .trim()
+            .parse()
+            .map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
         return Ok(Duration::from_secs(n * 3600));
     }
-    let n: u64 = s.parse().map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
+    let n: u64 = s
+        .parse()
+        .map_err(|_| ConfigError::Validation(format!("invalid duration '{raw}'")))?;
     Ok(Duration::from_secs(n))
 }
 
@@ -102,7 +116,11 @@ impl DatabaseConfig {
         match self.db_type.as_str() {
             "postgres" | "postgresql" => {
                 let port = if self.port == 0 { 5432 } else { self.port };
-                let ssl = if self.sslmode.is_empty() { "disable" } else { &self.sslmode };
+                let ssl = if self.sslmode.is_empty() {
+                    "disable"
+                } else {
+                    &self.sslmode
+                };
                 format!(
                     "postgres://{}:{}@{}:{}/{}?sslmode={}",
                     self.user, self.password, self.host, port, self.dbname, ssl
@@ -116,7 +134,11 @@ impl DatabaseConfig {
                 )
             }
             _ => {
-                let path = if self.dbname.is_empty() { "./unla.db" } else { &self.dbname };
+                let path = if self.dbname.is_empty() {
+                    "./unla.db"
+                } else {
+                    &self.dbname
+                };
                 if path == ":memory:" {
                     "sqlite::memory:".to_string()
                 } else if path.starts_with("sqlite:") {
@@ -134,7 +156,11 @@ impl DatabaseConfig {
         if !matches!(self.db_type.as_str(), "" | "sqlite" | "sqlite3") {
             return Ok(());
         }
-        let raw = if self.dbname.is_empty() { "./unla.db" } else { &self.dbname };
+        let raw = if self.dbname.is_empty() {
+            "./unla.db"
+        } else {
+            &self.dbname
+        };
         if raw == ":memory:" || raw.starts_with("sqlite::memory:") {
             return Ok(());
         }
@@ -200,11 +226,18 @@ pub struct RedisCommonConfig {
 
 impl RedisCommonConfig {
     pub fn redis_url(&self) -> String {
-        let addr = if self.addr.is_empty() { "127.0.0.1:6379" } else { &self.addr };
+        let addr = if self.addr.is_empty() {
+            "127.0.0.1:6379"
+        } else {
+            &self.addr
+        };
         let first = addr.split(';').next().unwrap_or(addr).trim();
         if !self.password.is_empty() {
             if !self.username.is_empty() && self.username != "default" {
-                format!("redis://{}:{}@{}/{}", self.username, self.password, first, self.db)
+                format!(
+                    "redis://{}:{}@{}/{}",
+                    self.username, self.password, first, self.db
+                )
             } else {
                 format!("redis://:{}@{}/{}", self.password, first, self.db)
             }
@@ -491,14 +524,20 @@ where
             for (k, v) in map {
                 let key = match k {
                     serde_yaml::Value::String(s) => s,
-                    other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_string(),
+                    other => serde_yaml::to_string(&other)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
                 };
                 let val_str = match v {
                     serde_yaml::Value::String(s) => s,
                     serde_yaml::Value::Bool(b) => b.to_string(),
                     serde_yaml::Value::Number(n) => n.to_string(),
                     serde_yaml::Value::Null => String::new(),
-                    other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_string(),
+                    other => serde_yaml::to_string(&other)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
                 };
                 if !key.is_empty() {
                     out.insert(key, val_str);

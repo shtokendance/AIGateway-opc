@@ -5,7 +5,7 @@ use mcp_store::store::{ConfigStore, DiskStore, MemoryStore};
 #[tokio::test]
 async fn memory_store_crud_versioning_and_hot_reload() {
     let store = MemoryStore::new();
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let mut cfg = MCPConfig::from_yaml(yaml).unwrap();
 
     store.create(cfg.clone(), "admin").await.unwrap();
@@ -14,7 +14,10 @@ async fn memory_store_crud_versioning_and_hot_reload() {
 
     // Update with identical content -> hash dedup skips creating a duplicate version (`db.go:258-265`)
     store.update(cfg.clone(), "admin").await.unwrap();
-    assert_eq!(store.list_versions("default", "mock-server").await.unwrap().len(), 1);
+    assert_eq!(
+        store.list_versions("default", "mock-server").await.unwrap().len(),
+        1
+    );
 
     // Update config -> creates version 2; list_versions is sorted version DESC (`db.go:382`)
     cfg.servers[0].description = "Updated description".into();
@@ -42,7 +45,10 @@ async fn memory_store_crud_versioning_and_hot_reload() {
     assert!(all[0].deleted_at.is_some());
 
     // Rollback to version 1 -> restores config with original description
-    let reverted = store.activate_version("default", "mock-server", 1, "admin").await.unwrap();
+    let reverted = store
+        .activate_version("default", "mock-server", 1, "admin")
+        .await
+        .unwrap();
     assert_eq!(reverted.servers[0].description, "Mock User Service");
     assert!(reverted.deleted_at.is_none());
 
@@ -70,7 +76,7 @@ async fn disk_store_persists_and_reloads_yaml_files() {
     let _ = tokio::fs::remove_dir_all(&dir).await;
 
     let store = DiskStore::open(&dir).await.unwrap();
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let mut cfg = MCPConfig::from_yaml(yaml).unwrap();
     store.create(cfg.clone(), "alice").await.unwrap();
     cfg.servers[0].description = "Updated v2".into();
@@ -113,7 +119,7 @@ async fn sqlite_db_store_crud_and_version_rollback() {
         ..Default::default()
     };
     let store = DbStore::connect(&db_cfg, 5).await.unwrap();
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let mut cfg = MCPConfig::from_yaml(yaml).unwrap();
     cfg.tenant = "default".into();
     store.create(cfg.clone(), "admin").await.unwrap();
@@ -141,7 +147,10 @@ async fn sqlite_db_store_crud_and_version_rollback() {
     assert_eq!(after_del.len(), 3);
     assert!(after_del.iter().all(|v| !v.is_active));
 
-    let reverted = store.activate_version("default", &cfg.name, 1, "admin").await.unwrap();
+    let reverted = store
+        .activate_version("default", &cfg.name, 1, "admin")
+        .await
+        .unwrap();
     assert_eq!(reverted.routers[0].prefix, cfg.routers[0].prefix);
 }
 
@@ -247,10 +256,18 @@ async fn go_unla_sqlite_drop_in_compatibility_for_mcp_configs() {
     let store = DbStore::connect(&db_cfg, 10).await.unwrap();
 
     // Reads legacy Go Unla row seamlessly (even with Go GORM timestamps and auto-added nullable `prompts`)
-    let mut cfg = store.get("default", "legacy-svc").await.unwrap().expect("must load Go Unla config");
+    let mut cfg = store
+        .get("default", "legacy-svc")
+        .await
+        .unwrap()
+        .expect("must load Go Unla config");
     assert_eq!(cfg.servers[0].description, "From Go Unla");
     assert_eq!(cfg.routers[0].prefix, "/gateway/legacy");
-    assert!(cfg.created_at.as_deref().is_some_and(|s| s.contains("2026-12-05")));
+    assert!(
+        cfg.created_at
+            .as_deref()
+            .is_some_and(|s| s.contains("2026-12-05"))
+    );
 
     let v1 = store.list_versions("default", "legacy-svc").await.unwrap();
     assert_eq!(v1.len(), 1);
@@ -275,7 +292,10 @@ async fn go_unla_sqlite_drop_in_compatibility_for_mcp_configs() {
     assert!(after_del.iter().all(|v| !v.is_active));
 
     // Activate version 1 -> restores original Go Unla config
-    let restored = store.activate_version("default", "legacy-svc", 1, "rust-admin").await.unwrap();
+    let restored = store
+        .activate_version("default", "legacy-svc", 1, "rust-admin")
+        .await
+        .unwrap();
     assert_eq!(restored.servers[0].description, "From Go Unla");
 
     let _ = std::fs::remove_file(&tmp_db);
@@ -351,7 +371,10 @@ fn universal_redis_topologies_and_notifier_builders() {
             },
             ..Default::default()
         };
-        assert!(build_notifier(&cfg).is_ok(), "redis notifier failed for cluster_type={ct}");
+        assert!(
+            build_notifier(&cfg).is_ok(),
+            "redis notifier failed for cluster_type={ct}"
+        );
     }
 }
 
@@ -403,9 +426,9 @@ async fn gjson_path_subset_and_redis_notifier_fail_fast_ping() {
 
 #[tokio::test]
 async fn tenant_auth_state_and_db_secret_loader_work_cleanly() {
-    use std::collections::HashMap;
     use mcp_config::app::DatabaseConfig;
     use mcp_store::tenant_auth::{DbTenantSecretLoader, TenantAuthState, TenantSecretLoader};
+    use std::collections::HashMap;
 
     let state = TenantAuthState::default();
     assert!(state.get_secret("acme").is_none());
@@ -469,7 +492,11 @@ async fn versioned_migration_lifecycle_idempotency_legacy_upgrade_and_skip_auto_
     assert!(r1.skipped.is_empty());
 
     let after = migration_status(&conn).await.unwrap();
-    assert!(after.iter().all(|s| s.applied && s.applied_at.as_deref().is_some_and(|t| !t.is_empty())));
+    assert!(
+        after
+            .iter()
+            .all(|s| s.applied && s.applied_at.as_deref().is_some_and(|t| !t.is_empty()))
+    );
 
     let r2 = run_migrations(&conn).await.unwrap();
     assert!(r2.applied.is_empty());
@@ -553,7 +580,13 @@ async fn versioned_migration_lifecycle_idempotency_legacy_upgrade_and_skip_auto_
         "with auto_migrate=false on an empty DB, tables must NOT be auto-created"
     );
     let skip_conn = connect_for_migration(&skip_cfg).await.unwrap();
-    assert!(migration_status(&skip_conn).await.unwrap().iter().all(|s| !s.applied));
+    assert!(
+        migration_status(&skip_conn)
+            .await
+            .unwrap()
+            .iter()
+            .all(|s| !s.applied)
+    );
     let _ = skip_conn.close().await;
     let _ = std::fs::remove_file(&skip_path);
 }

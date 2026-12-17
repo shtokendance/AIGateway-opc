@@ -47,7 +47,10 @@ impl ApiStore {
             .await
             .map_err(|e| StoreError::Internal(format!("api store fetch: {e}")))?;
         if !resp.status().is_success() {
-            return Err(StoreError::Internal(format!("api store status {}", resp.status())));
+            return Err(StoreError::Internal(format!(
+                "api store status {}",
+                resp.status()
+            )));
         }
         let root: Value = resp
             .json()
@@ -92,11 +95,7 @@ impl ApiStore {
 /// supports dot-separated keys (`data.configs`), numeric array indices (`data.0.configs`),
 /// and `#` array projection (`items.#.config` or `items.#`).
 pub fn extract_gjson_path(root: &Value, path: &str) -> Value {
-    let segs: Vec<&str> = path
-        .trim()
-        .split('.')
-        .filter(|s| !s.is_empty())
-        .collect();
+    let segs: Vec<&str> = path.trim().split('.').filter(|s| !s.is_empty()).collect();
     if segs.is_empty() {
         return root.clone();
     }
@@ -150,7 +149,12 @@ impl ConfigStore for ApiStore {
     }
 
     fn get(&self, tenant: &str, name: &str) -> BoxFuture<'_, Result<Option<MCPConfig>, StoreError>> {
-        let tenant = if tenant.trim().is_empty() { "default" } else { tenant }.to_string();
+        let tenant = if tenant.trim().is_empty() {
+            "default"
+        } else {
+            tenant
+        }
+        .to_string();
         let name = name.to_string();
         Box::pin(async move {
             let all = self.fetch_all().await?;
@@ -170,7 +174,11 @@ impl ConfigStore for ApiStore {
         Box::pin(async { Err(StoreError::Internal("api store is read-only".into())) })
     }
 
-    fn list_versions(&self, _tenant: &str, _name: &str) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
+    fn list_versions(
+        &self,
+        _tenant: &str,
+        _name: &str,
+    ) -> BoxFuture<'_, Result<Vec<MCPConfigVersion>, StoreError>> {
         Box::pin(async { Ok(Vec::new()) })
     }
 

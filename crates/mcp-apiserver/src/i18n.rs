@@ -42,8 +42,8 @@ pub fn init_translations_dir(dir: &Path) -> Result<usize, String> {
         } else {
             continue;
         };
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|e| format!("read i18n file {}: {e}", path.display()))?;
+        let raw =
+            std::fs::read_to_string(&path).map_err(|e| format!("read i18n file {}: {e}", path.display()))?;
         for (k, v) in parse_unla_i18n_toml(&raw) {
             loaded.insert((lang, k), v);
         }
@@ -80,13 +80,13 @@ pub fn parse_unla_i18n_toml(raw: &str) -> HashMap<String, String> {
         }
         if let Some((lhs, rhs)) = line.split_once('=') {
             let field = lhs.trim();
-            if field == "other" || field == "one" {
-                if let Some(ref key) = current_key {
-                    let val = unquote_toml_value(rhs.trim());
-                    // Prefer `other` over `one` if both exist.
-                    if field == "other" || !map.contains_key(key) {
-                        map.insert(key.clone(), val);
-                    }
+            if (field == "other" || field == "one")
+                && let Some(ref key) = current_key
+            {
+                let val = unquote_toml_value(rhs.trim());
+                // Prefer `other` over `one` if both exist.
+                if field == "other" || !map.contains_key(key) {
+                    map.insert(key.clone(), val);
                 }
             }
         }

@@ -17,9 +17,7 @@ use mcp_apiserver::capabilities::CapabilitiesCache;
 use mcp_apiserver::chat_store::ChatStore;
 use mcp_apiserver::jwt::JwtService;
 use mcp_apiserver::router::{ApiState, RuntimeWebConfig, apiserver_router};
-use mcp_config::app::{
-    ApiServerAppConfig, GatewayAppConfig, StorageConfig, parse_duration_str,
-};
+use mcp_config::app::{ApiServerAppConfig, GatewayAppConfig, StorageConfig, parse_duration_str};
 use mcp_core::acl::InternalNetworkAcl;
 use mcp_core::executor::HttpExecutor;
 use mcp_core::metrics::GatewayMetrics;
@@ -89,14 +87,18 @@ pub async fn build_config_store(
         return Ok(Arc::new(MemoryStore::new()));
     };
     match st.storage_type.as_str() {
-        "db" => Ok(Arc::new(DbStore::connect(&st.database, st.revision_history_limit).await?)),
+        "db" => Ok(Arc::new(
+            DbStore::connect(&st.database, st.revision_history_limit).await?,
+        )),
         "api" => Ok(Arc::new(ApiStore::new(&st.api)?)),
         "disk" if !st.disk.path.is_empty() => Ok(Arc::new(DiskStore::open(&st.disk.path).await?)),
         _ => Ok(Arc::new(MemoryStore::new())),
     }
 }
 
-pub async fn build_app(opts: &ServerOptions) -> Result<(Router, HotState), Box<dyn std::error::Error + Send + Sync>> {
+pub async fn build_app(
+    opts: &ServerOptions,
+) -> Result<(Router, HotState), Box<dyn std::error::Error + Send + Sync>> {
     let (app, hot_state, _stdio) = build_app_with_stdio(opts).await?;
     Ok((app, hot_state))
 }
@@ -118,8 +120,12 @@ pub async fn build_app_with_stdio(
         let dir = Path::new(i18n_path);
         if dir.is_dir() {
             match mcp_apiserver::i18n::init_translations_dir(dir) {
-                Ok(n) => tracing::info!(path = %dir.display(), entries = n, "loaded runtime i18n translations"),
-                Err(e) => tracing::warn!(path = %dir.display(), error = %e, "failed loading i18n dir, using built-in catalog"),
+                Ok(n) => {
+                    tracing::info!(path = %dir.display(), entries = n, "loaded runtime i18n translations")
+                }
+                Err(e) => {
+                    tracing::warn!(path = %dir.display(), error = %e, "failed loading i18n dir, using built-in catalog")
+                }
             }
         }
     }
@@ -253,7 +259,8 @@ pub async fn build_app_with_stdio(
 
     let metrics = if let Some(c) = &gw_cfg {
         let buckets = (!c.metrics.buckets.is_empty()).then(|| c.metrics.buckets.clone());
-        GatewayMetrics::new(&c.metrics.namespace, buckets)
+        GatewayMetrics::try_new(&c.metrics.namespace, buckets)
+            .map_err(|e| format!("init prometheus metrics: {e}"))?
     } else {
         GatewayMetrics::default()
     };
@@ -595,14 +602,20 @@ pub async fn build_app_with_stdio(
         RunMode::AllInOne => api_router.merge(gw_router),
         RunMode::Gateway => gw_router,
         RunMode::ApiServer => api_router
-            .route("/healthz", get(|| async { axum::Json(serde_json::json!({ "status": "ok" })) }))
+            .route(
+                "/healthz",
+                get(|| async { axum::Json(serde_json::json!({ "status": "ok" })) }),
+            )
             .route(
                 "/health_check",
                 get(|| async {
                     axum::Json(serde_json::json!({ "status": "ok", "message": "Health check passed." }))
                 }),
             )
-            .route("/ready", get(|| async { axum::Json(serde_json::json!({ "status": "ready" })) })),
+            .route(
+                "/ready",
+                get(|| async { axum::Json(serde_json::json!({ "status": "ready" })) }),
+            ),
     };
 
     // Raise request body limit from Axum's 2 MiB default to 32 MiB to accommodate
@@ -663,7 +676,11 @@ fn static_response(path: &Path, bytes: Vec<u8>, head_only: bool) -> Response {
         _ => "application/octet-stream",
     };
     let len = bytes.len();
-    let body = if head_only { Body::empty() } else { Body::from(bytes) };
+    let body = if head_only {
+        Body::empty()
+    } else {
+        Body::from(bytes)
+    };
     let mut resp = Response::new(body);
     resp.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));

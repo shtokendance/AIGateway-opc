@@ -33,7 +33,11 @@ impl TenantAuthState {
 
     /// Look up the configured non-empty JWT secret key for `tenant`.
     pub fn get_secret(&self, tenant: &str) -> Option<String> {
-        let key = if tenant.trim().is_empty() { "default" } else { tenant };
+        let key = if tenant.trim().is_empty() {
+            "default"
+        } else {
+            tenant
+        };
         self.rx
             .borrow()
             .get(key)
@@ -43,7 +47,9 @@ impl TenantAuthState {
 
     /// Atomically replace the tenant JWT secret snapshot.
     pub fn reload(&self, secrets: HashMap<String, String>) {
-        let _ = self.tx.send(Arc::new(secrets));
+        if let Err(err) = self.tx.send(Arc::new(secrets)) {
+            tracing::trace!(error = %err, "no active tenant-auth subscribers during reload");
+        }
     }
 }
 

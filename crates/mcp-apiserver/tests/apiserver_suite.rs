@@ -73,7 +73,11 @@ async fn apiserver_matches_unla_web_contract() {
     assert_eq!(info["tenants"][0]["prefix"], "/gateway");
     assert_eq!(info["tenants"][0]["id"], 1);
     assert!(info["createdAt"].as_str().is_some_and(|s| s.contains('T')));
-    assert!(info["tenants"][0]["createdAt"].as_str().is_some_and(|s| s.contains('T')));
+    assert!(
+        info["tenants"][0]["createdAt"]
+            .as_str()
+            .is_some_and(|s| s.contains('T'))
+    );
 
     // 1c. /api/auth/users returns raw JSON array matching Unla (`auth.go:236`) and /api/auth/tenants returns createdAt/updatedAt
     let users_list: Value = client
@@ -85,7 +89,11 @@ async fn apiserver_matches_unla_web_contract() {
         .json()
         .await
         .unwrap();
-    assert!(users_list[0]["createdAt"].as_str().is_some_and(|s| s.contains('T')));
+    assert!(
+        users_list[0]["createdAt"]
+            .as_str()
+            .is_some_and(|s| s.contains('T'))
+    );
     assert!(users_list[0].get("tenants").is_none());
 
     let tenants_list: Value = client
@@ -97,7 +105,11 @@ async fn apiserver_matches_unla_web_contract() {
         .json()
         .await
         .unwrap();
-    assert!(tenants_list["data"][0]["createdAt"].as_str().is_some_and(|s| s.contains('T')));
+    assert!(
+        tenants_list["data"][0]["createdAt"]
+            .as_str()
+            .is_some_and(|s| s.contains('T'))
+    );
 
     // 2. Create config with application/yaml (matching unla/web api.ts)
     let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
@@ -160,7 +172,11 @@ async fn apiserver_matches_unla_web_contract() {
         .unwrap();
     assert!(caps["data"]["tools"].as_array().unwrap().len() >= 3);
     assert_eq!(caps["data"]["tools"][0]["enabled"], true);
-    assert!(caps["data"]["lastSynced"].as_str().is_some_and(|s| s.contains('T')));
+    assert!(
+        caps["data"]["lastSynced"]
+            .as_str()
+            .is_some_and(|s| s.contains('T'))
+    );
 
     // 4. OpenAPI import
     let openapi_json = r#"{
@@ -177,7 +193,9 @@ async fn apiserver_matches_unla_web_contract() {
       }
     }"#;
     let imp: Value = client
-        .post(format!("{base}/api/openapi/import?name=pets&prefix=/gateway/pets"))
+        .post(format!(
+            "{base}/api/openapi/import?name=pets&prefix=/gateway/pets"
+        ))
         .bearer_auth(token)
         .body(openapi_json)
         .send()
@@ -444,7 +462,9 @@ tools: []
 
     // includeDeleted=true returns deleted config on BOTH /configs/names AND /configs
     let names_inc: Value = client
-        .get(format!("{base}/api/mcp/configs/names?tenant=team-a&includeDeleted=true"))
+        .get(format!(
+            "{base}/api/mcp/configs/names?tenant=team-a&includeDeleted=true"
+        ))
         .bearer_auth(alice_tok)
         .send()
         .await
@@ -455,7 +475,9 @@ tools: []
     assert_eq!(names_inc["data"], json!(["good-svc"]));
 
     let cfgs_inc: Value = client
-        .get(format!("{base}/api/mcp/configs?tenant=team-a&includeDeleted=true"))
+        .get(format!(
+            "{base}/api/mcp/configs?tenant=team-a&includeDeleted=true"
+        ))
         .bearer_auth(alice_tok)
         .send()
         .await
@@ -481,8 +503,8 @@ tools: []
     assert_eq!(vers["data"][0]["created_by"], "alice");
     assert_eq!(vers["data"][0]["is_active"], false);
     assert_eq!(vers["data"][1]["is_active"], false);
-    let routers_json: Value =
-        serde_json::from_str(vers["data"][0]["routers"].as_str().unwrap()).expect("routers must be valid JSON string");
+    let routers_json: Value = serde_json::from_str(vers["data"][0]["routers"].as_str().unwrap())
+        .expect("routers must be valid JSON string");
     assert_eq!(routers_json[0]["prefix"], "/team-a/svc");
     assert_eq!(vers["data"][0]["hash"].as_str().unwrap().len(), 64);
 
@@ -523,7 +545,9 @@ tools: []
     // Restore version 1 brings it back into active configs
     assert_eq!(
         client
-            .post(format!("{base}/api/mcp/configs/team-a/good-svc/versions/1/active"))
+            .post(format!(
+                "{base}/api/mcp/configs/team-a/good-svc/versions/1/active"
+            ))
             .bearer_auth(alice_tok)
             .send()
             .await
@@ -603,8 +627,18 @@ async fn openapi_allof_formdata_31_and_sqlite_chat_persistence() {
     let create_tool = cfg.tools.iter().find(|t| t.name == "post_orders_argid").unwrap();
     assert_eq!(create_tool.args[0].name, "id");
     assert_eq!(create_tool.args[0].position, "path");
-    assert!(create_tool.args.iter().any(|a| a.name == "orderId" && a.arg_type == "string"));
-    assert!(create_tool.args.iter().any(|a| a.name == "note" && a.position == "body"));
+    assert!(
+        create_tool
+            .args
+            .iter()
+            .any(|a| a.name == "orderId" && a.arg_type == "string")
+    );
+    assert!(
+        create_tool
+            .args
+            .iter()
+            .any(|a| a.name == "note" && a.position == "body")
+    );
 
     let upload_tool = cfg.tools.iter().find(|t| t.name == "upload_doc").unwrap();
     assert_eq!(upload_tool.args[0].name, "title");
@@ -620,7 +654,9 @@ async fn openapi_allof_formdata_31_and_sqlite_chat_persistence() {
     };
     let chat1 = ChatStore::connect(&db_cfg).await.unwrap();
     chat1.set_system_prompt("You are MCP assistant".into()).await;
-    let m = chat1.append_message(None, "user".into(), "persisted hello".into()).await;
+    let m = chat1
+        .append_message(None, "user".into(), "persisted hello".into())
+        .await;
     let sid = m.session_id.clone();
     drop(chat1);
 
@@ -728,7 +764,10 @@ async fn go_unla_sqlite_drop_in_compatibility_for_auth_chat_and_multi_replica() 
     let replica_b = AuthStore::connect(&db_cfg, "admin", "admin-pass").await.unwrap();
 
     // 1. Existing Go Unla user & tenant (including NULL description) authenticate and resolve identically
-    let alice = replica_a.authenticate("alice", "alice-go-pass").await.expect("alice must auth");
+    let alice = replica_a
+        .authenticate("alice", "alice-go-pass")
+        .await
+        .expect("alice must auth");
     assert_eq!(alice.role, "normal");
     assert_eq!(alice.tenants, vec!["acme"]);
     let alice_tenants = replica_a.resolve_user_tenants(&alice).await;
@@ -743,17 +782,31 @@ async fn go_unla_sqlite_drop_in_compatibility_for_auth_chat_and_multi_replica() 
         .await
         .unwrap();
     replica_a
-        .create_user("bob".into(), "bob-pass".into(), "normal".into(), vec!["beta".into()])
+        .create_user(
+            "bob".into(),
+            "bob-pass".into(),
+            "normal".into(),
+            vec!["beta".into()],
+        )
         .await
         .unwrap();
 
-    let bob_from_b = replica_b.authenticate("bob", "bob-pass").await.expect("replica B must see bob");
+    let bob_from_b = replica_b
+        .authenticate("bob", "bob-pass")
+        .await
+        .expect("replica B must see bob");
     assert_eq!(bob_from_b.tenants, vec!["beta"]);
 
     // Disabling bob on replica A immediately blocks login on replica B
-    replica_a.update_user("bob", None, None, Some(false)).await.unwrap();
+    replica_a
+        .update_user("bob", None, None, Some(false))
+        .await
+        .unwrap();
     assert_eq!(
-        replica_b.authenticate_detailed("bob", "bob-pass").await.unwrap_err(),
+        replica_b
+            .authenticate_detailed("bob", "bob-pass")
+            .await
+            .unwrap_err(),
         AuthFailure::UserDisabled
     );
 
@@ -772,7 +825,11 @@ async fn go_unla_sqlite_drop_in_compatibility_for_auth_chat_and_multi_replica() 
     assert_eq!(msgs[0].content, "hello from go unla");
 
     chat_a
-        .append_message(Some("sess-go-1".into()), "assistant".into(), "reply from rust".into())
+        .append_message(
+            Some("sess-go-1".into()),
+            "assistant".into(),
+            "reply from rust".into(),
+        )
         .await;
     chat_a.set_title("sess-go-1", "Shared Title".into()).await;
 
@@ -830,7 +887,8 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
         .unwrap(),
     );
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
-    let go_sig = URL_SAFE_NO_PAD.encode(hmac::sign(&key, format!("{go_header}.{go_payload}").as_bytes()).as_ref());
+    let go_sig =
+        URL_SAFE_NO_PAD.encode(hmac::sign(&key, format!("{go_header}.{go_payload}").as_bytes()).as_ref());
     let go_claims = svc.verify(&format!("{go_header}.{go_payload}.{go_sig}")).unwrap();
     assert_eq!(go_claims.user_id, 7);
     assert_eq!(go_claims.username, "go_admin");
@@ -839,7 +897,10 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
     let none_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
     let none_sig =
         URL_SAFE_NO_PAD.encode(hmac::sign(&key, format!("{none_header}.{go_payload}").as_bytes()).as_ref());
-    assert!(svc.verify(&format!("{none_header}.{go_payload}.{none_sig}")).is_err());
+    assert!(
+        svc.verify(&format!("{none_header}.{go_payload}.{none_sig}"))
+            .is_err()
+    );
 
     // Reject future `nbf`
     let future_payload = URL_SAFE_NO_PAD.encode(
@@ -855,7 +916,10 @@ async fn go_unla_jwt_claims_i18n_toml_and_notifier_error_propagation() {
     );
     let future_sig =
         URL_SAFE_NO_PAD.encode(hmac::sign(&key, format!("{go_header}.{future_payload}").as_bytes()).as_ref());
-    assert!(svc.verify(&format!("{go_header}.{future_payload}.{future_sig}")).is_err());
+    assert!(
+        svc.verify(&format!("{go_header}.{future_payload}.{future_sig}"))
+            .is_err()
+    );
 
     // 2. Runtime i18n TOML loader against real `unla/configs/i18n`
     let parsed_en = parse_unla_i18n_toml(include_str!("../../../../unla/configs/i18n/en.toml"));
@@ -969,7 +1033,10 @@ async fn openapi_yaml_preview_metadata_and_editable_name_validation() {
     assert_eq!(prev_json["data"]["description"], "用于查询用户订单和物流详情");
     assert_eq!(prev_json["data"]["version"], "1.0");
     assert_eq!(prev_json["data"]["specVersion"], "3.0.3");
-    assert_eq!(prev_json["data"]["baseUrl"], "https://orders.internal.example/api");
+    assert_eq!(
+        prev_json["data"]["baseUrl"],
+        "https://orders.internal.example/api"
+    );
     assert_eq!(prev_json["data"]["toolsCount"], 1);
     let suggested = prev_json["data"]["suggestedPrefix"].as_str().unwrap();
     assert!(suggested.starts_with("api-") && suggested.is_ascii());
@@ -989,7 +1056,10 @@ async fn openapi_yaml_preview_metadata_and_editable_name_validation() {
         .unwrap();
     assert_eq!(prev_untitled["data"]["name"], "");
     assert_eq!(prev_untitled["data"]["version"], "2.3.1");
-    assert_eq!(prev_untitled["data"]["description"], "OpenAPI 3.1 summary fallback");
+    assert_eq!(
+        prev_untitled["data"]["description"],
+        "OpenAPI 3.1 summary fallback"
+    );
 
     // 3. Import with explicit empty name in multipart form -> 400 Bad Request
     let empty_name_form = reqwest::multipart::Form::new()
@@ -1030,7 +1100,10 @@ async fn openapi_yaml_preview_metadata_and_editable_name_validation() {
     let imported: Value = ok_resp.json().await.unwrap();
     assert_eq!(imported["data"]["name"], "订单中心-V2");
     assert_eq!(imported["data"]["servers"][0]["name"], "订单中心-V2");
-    assert_eq!(imported["data"]["servers"][0]["description"], "编辑后的订单服务描述");
+    assert_eq!(
+        imported["data"]["servers"][0]["description"],
+        "编辑后的订单服务描述"
+    );
     assert_eq!(imported["data"]["servers"][0]["version"], "2.0.1");
     assert_eq!(imported["data"]["routers"][0]["prefix"], "/gateway/orders-v2");
     assert_eq!(imported["data"]["tools"][0]["name"], "get_order");

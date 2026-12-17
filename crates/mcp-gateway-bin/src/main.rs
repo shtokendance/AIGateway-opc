@@ -98,7 +98,9 @@ fn parse_args() -> Result<CliAction, String> {
                 let mut it = args.into_iter();
                 while let Some(flag) = it.next() {
                     match flag.as_str() {
-                        "--conf" | "-c" => conf = Some(PathBuf::from(it.next().ok_or("missing --conf value")?)),
+                        "--conf" | "-c" => {
+                            conf = Some(PathBuf::from(it.next().ok_or("missing --conf value")?))
+                        }
                         "--pid" => pid = Some(PathBuf::from(it.next().ok_or("missing --pid value")?)),
                         other => return Err(format!("unknown reload arg: {other}")),
                     }
@@ -112,8 +114,12 @@ fn parse_args() -> Result<CliAction, String> {
                 let mut it = args.into_iter();
                 while let Some(flag) = it.next() {
                     match flag.as_str() {
-                        "--conf" | "-c" => conf = Some(PathBuf::from(it.next().ok_or("missing --conf value")?)),
-                        "--config-dir" => config_dir = Some(PathBuf::from(it.next().ok_or("missing --config-dir value")?)),
+                        "--conf" | "-c" => {
+                            conf = Some(PathBuf::from(it.next().ok_or("missing --conf value")?))
+                        }
+                        "--config-dir" => {
+                            config_dir = Some(PathBuf::from(it.next().ok_or("missing --config-dir value")?))
+                        }
                         other => return Err(format!("unknown test arg: {other}")),
                     }
                 }
@@ -131,7 +137,9 @@ fn parse_args() -> Result<CliAction, String> {
                 while let Some(arg) = it.next() {
                     match arg.as_str() {
                         "--format" | "-f" => format = it.next().ok_or("missing --format value")?,
-                        "--output" | "-o" => output = Some(PathBuf::from(it.next().ok_or("missing --output value")?)),
+                        "--output" | "-o" => {
+                            output = Some(PathBuf::from(it.next().ok_or("missing --output value")?))
+                        }
                         "--name" => name = it.next().ok_or("missing --name value")?,
                         "--tenant" => tenant = it.next().ok_or("missing --tenant value")?,
                         "--prefix" => prefix = it.next().ok_or("missing --prefix value")?,
@@ -175,7 +183,8 @@ fn parse_args() -> Result<CliAction, String> {
                             template = Some(it.next().ok_or("missing --template value")?);
                         }
                         "--response-body" | "-response-body" => {
-                            response_body = Some(PathBuf::from(it.next().ok_or("missing --response-body value")?));
+                            response_body =
+                                Some(PathBuf::from(it.next().ok_or("missing --response-body value")?));
                         }
                         "--args" | "-args" => {
                             args_file = Some(PathBuf::from(it.next().ok_or("missing --args value")?));
@@ -315,7 +324,11 @@ fn parse_args() -> Result<CliAction, String> {
     };
     opts.port = port_override
         .or(env_port)
-        .unwrap_or(if opts.mode == RunMode::ApiServer { 5234 } else { 5235 });
+        .unwrap_or(if opts.mode == RunMode::ApiServer {
+            5234
+        } else {
+            5235
+        });
 
     Ok(CliAction::Run {
         opts,
@@ -409,10 +422,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             } else {
                 None
             };
-            let store = build_config_store(gw_cfg.as_ref().map(|c| &c.storage), config_dir.as_deref()).await?;
+            let store =
+                build_config_store(gw_cfg.as_ref().map(|c| &c.storage), config_dir.as_deref()).await?;
             let cfgs = store.list(None).await?;
             validate_mcp_configs(&cfgs)?;
-            println!("Configuration test is successful ({} configs validated)", cfgs.len());
+            println!(
+                "Configuration test is successful ({} configs validated)",
+                cfgs.len()
+            );
             Ok(())
         }
         CliAction::ConvertOpenApi {
@@ -498,7 +515,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let addr = format!("{host}:{port}");
             let listener = TcpListener::bind(&addr).await?;
             tracing::info!(%addr, "bl-mcp-gateway mock-server listening");
-            axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await?;
             Ok(())
         }
         CliAction::Run {
@@ -582,10 +601,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             if let Some(ref pid_path) = active_pid_path {
                 if let Some(parent) = pid_path.parent()
                     && !parent.as_os_str().is_empty()
+                    && let Err(e) = tokio::fs::create_dir_all(parent).await
                 {
-                    let _ = std::fs::create_dir_all(parent);
+                    tracing::warn!(pid_dir = %parent.display(), error = %e, "failed to create pid directory");
                 }
-                if let Err(e) = std::fs::write(pid_path, std::process::id().to_string()) {
+                if let Err(e) = tokio::fs::write(pid_path, std::process::id().to_string()).await {
                     tracing::warn!(pid_path = %pid_path.display(), error = %e, "failed to write pid file");
                 }
             }
@@ -595,21 +615,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let listener = TcpListener::bind(&addr).await?;
             // Disable Nagle's algorithm to avoid ~40ms delayed ACK on SSE and JSON-RPC small packets.
             let listener = axum::serve::ListenerExt::tap_io(listener, |tcp| {
-                let _ = tcp.set_nodelay(true);
+                if let Err(e) = tcp.set_nodelay(true) {
+                    tracing::debug!(error = %e, "failed to set TCP_NODELAY on accepted socket");
+                }
             });
 
             tracing::info!(%addr, mode = ?opts.mode, "bl-mcp-gateway listening");
-            axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await?;
             stdio_pool.shutdown_all().await;
-            if let Some(ref pid_path) = active_pid_path {
-                let _ = std::fs::remove_file(pid_path);
+            if let Some(ref pid_path) = active_pid_path
+                && let Err(e) = tokio::fs::remove_file(pid_path).await
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::debug!(pid_path = %pid_path.display(), error = %e, "failed to remove pid file on shutdown");
             }
             Ok(())
         }
     }
 }
 
-fn resolve_migrate_db_config(conf: Option<&Path>) -> Result<DatabaseConfig, Box<dyn std::error::Error + Send + Sync>> {
+fn resolve_migrate_db_config(
+    conf: Option<&Path>,
+) -> Result<DatabaseConfig, Box<dyn std::error::Error + Send + Sync>> {
     if let Some(cp) = conf {
         let raw = std::fs::read_to_string(cp)?;
         if let Ok(ac) = ApiServerAppConfig::from_yaml_with_env(&raw) {
@@ -640,7 +669,11 @@ fn resolve_migrate_db_config(conf: Option<&Path>) -> Result<DatabaseConfig, Box<
             .or_else(|| dotenv.get(k).filter(|v| !v.is_empty()).cloned())
     };
     let use_apiserver = env_get("APISERVER_DB_TYPE").is_some() || env_get("APISERVER_DB_NAME").is_some();
-    let p = if use_apiserver { "APISERVER_DB" } else { "GATEWAY_DB" };
+    let p = if use_apiserver {
+        "APISERVER_DB"
+    } else {
+        "GATEWAY_DB"
+    };
     let db_type = env_get(&format!("{p}_TYPE")).unwrap_or_else(|| "sqlite".to_string());
     let host = env_get(&format!("{p}_HOST")).unwrap_or_else(|| "localhost".to_string());
     let port = env_get(&format!("{p}_PORT"))

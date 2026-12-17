@@ -172,8 +172,13 @@ pub fn decode_unla_session_stream_event(raw: &str) -> Option<SessionBusMessage> 
 /// Pluggable cluster session storage + event bus for multi-replica SSE routing
 /// (production `RedisClusterBackend` + deterministic `InProcessClusterBackend` for tests).
 pub trait ClusterSessionBackend: Send + Sync {
-    fn save_session<'a>(&'a self, id: &'a str, data: &'a PersistedSession) -> SessionFuture<'a, Result<(), String>>;
-    fn load_session<'a>(&'a self, id: &'a str) -> SessionFuture<'a, Result<Option<PersistedSession>, String>>;
+    fn save_session<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a PersistedSession,
+    ) -> SessionFuture<'a, Result<(), String>>;
+    fn load_session<'a>(&'a self, id: &'a str)
+    -> SessionFuture<'a, Result<Option<PersistedSession>, String>>;
     fn touch_session<'a>(&'a self, id: &'a str) -> SessionFuture<'a, Result<(), String>>;
     fn delete_session<'a>(&'a self, id: &'a str) -> SessionFuture<'a, Result<bool, String>>;
     fn publish<'a>(&'a self, msg: &'a SessionBusMessage) -> SessionFuture<'a, Result<(), String>>;
@@ -207,7 +212,11 @@ impl InProcessClusterBackend {
 }
 
 impl ClusterSessionBackend for InProcessClusterBackend {
-    fn save_session<'a>(&'a self, id: &'a str, data: &'a PersistedSession) -> SessionFuture<'a, Result<(), String>> {
+    fn save_session<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a PersistedSession,
+    ) -> SessionFuture<'a, Result<(), String>> {
         let id = id.to_string();
         let data = data.clone();
         Box::pin(async move {
@@ -216,7 +225,10 @@ impl ClusterSessionBackend for InProcessClusterBackend {
         })
     }
 
-    fn load_session<'a>(&'a self, id: &'a str) -> SessionFuture<'a, Result<Option<PersistedSession>, String>> {
+    fn load_session<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> SessionFuture<'a, Result<Option<PersistedSession>, String>> {
         let id = id.to_string();
         Box::pin(async move { Ok(self.records.read().await.get(&id).cloned()) })
     }
@@ -233,7 +245,9 @@ impl ClusterSessionBackend for InProcessClusterBackend {
     fn publish<'a>(&'a self, msg: &'a SessionBusMessage) -> SessionFuture<'a, Result<(), String>> {
         let msg = msg.clone();
         Box::pin(async move {
-            let _ = self.bus.send(msg);
+            if let Err(err) = self.bus.send(msg) {
+                tracing::trace!(error = %err, "no active session-bus subscribers");
+            }
             Ok(())
         })
     }
@@ -257,7 +271,12 @@ pub struct RedisClusterBackend {
 impl RedisClusterBackend {
     pub fn from_config(cfg: &RedisCommonConfig, ttl_secs: u64) -> Result<Self, String> {
         let redis = UniversalRedis::from_config(cfg)?;
-        Ok(Self::with_client(redis, cfg.prefix.clone(), cfg.topic.clone(), ttl_secs))
+        Ok(Self::with_client(
+            redis,
+            cfg.prefix.clone(),
+            cfg.topic.clone(),
+            ttl_secs,
+        ))
     }
 
     pub fn new(
@@ -305,8 +324,9 @@ impl RedisClusterBackend {
                             last_id = msg_id;
                             if let Some(payload) = fields.get("config")
                                 && let Some(parsed) = decode_unla_session_stream_event(payload)
+                                && let Err(err) = bus_bg.send(parsed)
                             {
-                                let _ = bus_bg.send(parsed);
+                                tracing::trace!(error = %err, "no active redis session-bus subscribers");
                             }
                         }
                     }
@@ -337,7 +357,11 @@ impl RedisClusterBackend {
 }
 
 impl ClusterSessionBackend for RedisClusterBackend {
-    fn save_session<'a>(&'a self, id: &'a str, data: &'a PersistedSession) -> SessionFuture<'a, Result<(), String>> {
+    fn save_session<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a PersistedSession,
+    ) -> SessionFuture<'a, Result<(), String>> {
         let key = self.session_key(id);
         let ids_key = self.ids_key();
         let topic = self.topic.clone();
@@ -373,7 +397,10 @@ impl ClusterSessionBackend for RedisClusterBackend {
         })
     }
 
-    fn load_session<'a>(&'a self, id: &'a str) -> SessionFuture<'a, Result<Option<PersistedSession>, String>> {
+    fn load_session<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> SessionFuture<'a, Result<Option<PersistedSession>, String>> {
         let key = self.session_key(id);
         let ids_key = self.ids_key();
         let id = id.to_string();
@@ -462,8 +489,10 @@ impl SessionHandle {
             }
             h.push_back(ev.clone());
         }
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(ev);
+        if let Some(tx) = &self.tx
+            && let Err(err) = tx.send(ev)
+        {
+            tracing::trace!(error = %err, "no active SSE subscribers for session event");
         }
         id
     }
@@ -475,8 +504,10 @@ impl SessionHandle {
     }
 
     pub(crate) fn close_local(&self) {
-        if let Some(closed) = &self.closed_tx {
-            let _ = closed.send(true);
+        if let Some(closed) = &self.closed_tx
+            && let Err(err) = closed.send(true)
+        {
+            tracing::trace!(error = %err, "no active session-close watchers");
         }
     }
 
@@ -612,7 +643,14 @@ impl SessionStore {
         Ok(())
     }
 
-    pub async fn create(&self, prefix: &str) -> (SessionHandle, broadcast::Receiver<SseEvent>, watch::Receiver<bool>) {
+    pub async fn create(
+        &self,
+        prefix: &str,
+    ) -> (
+        SessionHandle,
+        broadcast::Receiver<SseEvent>,
+        watch::Receiver<bool>,
+    ) {
         self.create_with_request(prefix, RequestWrapper::default()).await
     }
 
@@ -620,7 +658,11 @@ impl SessionStore {
         &self,
         prefix: &str,
         request_info: RequestWrapper,
-    ) -> (SessionHandle, broadcast::Receiver<SseEvent>, watch::Receiver<bool>) {
+    ) -> (
+        SessionHandle,
+        broadcast::Receiver<SseEvent>,
+        watch::Receiver<bool>,
+    ) {
         self.create_with_type(prefix, "sse", request_info).await
     }
 
@@ -629,7 +671,11 @@ impl SessionStore {
         prefix: &str,
         session_type: &str,
         request_info: RequestWrapper,
-    ) -> (SessionHandle, broadcast::Receiver<SseEvent>, watch::Receiver<bool>) {
+    ) -> (
+        SessionHandle,
+        broadcast::Receiver<SseEvent>,
+        watch::Receiver<bool>,
+    ) {
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = broadcast::channel(128);
         let (closed_tx, closed_rx) = watch::channel(false);

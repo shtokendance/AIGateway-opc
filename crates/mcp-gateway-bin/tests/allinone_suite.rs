@@ -14,9 +14,12 @@ async fn allinone_serves_apiserver_gateway_oauth_and_spa() {
     let web_dir = std::env::temp_dir().join(format!("bl_mcp_web_test_{}", std::process::id()));
     let _ = tokio::fs::remove_dir_all(&web_dir).await;
     tokio::fs::create_dir_all(&web_dir).await.unwrap();
-    tokio::fs::write(web_dir.join("index.html"), "<!doctype html><html><body>Unla UI</body></html>")
-        .await
-        .unwrap();
+    tokio::fs::write(
+        web_dir.join("index.html"),
+        "<!doctype html><html><body>Unla UI</body></html>",
+    )
+    .await
+    .unwrap();
 
     let opts = ServerOptions {
         mode: RunMode::AllInOne,
@@ -45,13 +48,27 @@ async fn allinone_serves_apiserver_gateway_oauth_and_spa() {
     let client = reqwest::Client::new();
 
     // 1. Static SPA fallback (/ and /login, GET and HEAD)
-    let html = client.get(format!("{base}/login")).send().await.unwrap().text().await.unwrap();
+    let html = client
+        .get(format!("{base}/login"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     assert!(html.contains("Unla UI"));
     let head_res = client.head(format!("{base}/login")).send().await.unwrap();
     assert_eq!(head_res.status(), 200);
 
     // 2. Health probe
-    let health: Value = client.get(format!("{base}/healthz")).send().await.unwrap().json().await.unwrap();
+    let health: Value = client
+        .get(format!("{base}/healthz"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(health["status"], "ok");
 
     // 3. Login via apiserver -> upload YAML -> call MCP data plane immediately
@@ -66,7 +83,7 @@ async fn allinone_serves_apiserver_gateway_oauth_and_spa() {
         .unwrap();
     let token = login["token"].as_str().unwrap();
 
-    let yaml = include_str!("../../../../unla/configs/proxy-mock-server.yaml");
+    let yaml = include_str!("../../../configs/proxy-mock-server.yaml");
     let create_res = client
         .post(format!("{base}/api/mcp/configs"))
         .bearer_auth(token)
@@ -344,10 +361,9 @@ async fn logger_timezone_go_format_traceparent_conditional_oauth_and_web_prefix(
     });
 
     // Gateway config WITHOUT `auth.oauth2` -> OAuth2 routes must NOT be mounted
-    let gw_cfg = GatewayAppConfig::from_yaml_with_env(
-        "tool_access:\n  internal_network:\n    enabled: false\n",
-    )
-    .unwrap();
+    let gw_cfg =
+        GatewayAppConfig::from_yaml_with_env("tool_access:\n  internal_network:\n    enabled: false\n")
+            .unwrap();
     let opts = ServerOptions {
         mode: RunMode::AllInOne,
         web_dir: Some(web_dir.clone()),
@@ -395,7 +411,10 @@ tools:
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    assert!(!ct.contains("application/json"), "oauth2 endpoint should not be mounted when auth.oauth2 is omitted");
+    assert!(
+        !ct.contains("application/json"),
+        "oauth2 endpoint should not be mounted when auth.oauth2 is omitted"
+    );
 
     // `/web/assets/app.js` static mount compatibility
     let js_res = client
@@ -657,9 +676,20 @@ servers:
     let tok1 = sign_hs256(&json!({ "user_id": "u1", "exp": exp }), sec1.as_bytes());
 
     // Discovery (`initialize` + `tools/list`) succeeds WITHOUT JWT
-    let init_resp = client.post(format!("{base}/acme/api/mcp")).json(&init_req).send().await.unwrap();
+    let init_resp = client
+        .post(format!("{base}/acme/api/mcp"))
+        .json(&init_req)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(init_resp.status(), 200);
-    let sid = init_resp.headers().get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+    let sid = init_resp
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     assert_eq!(
         client
             .post(format!("{base}/acme/api/mcp"))
@@ -821,7 +851,11 @@ fn cli_migrate_status_and_up_work_end_to_end() {
         .arg(&tmp_conf)
         .output()
         .unwrap();
-    assert!(st1.status.success(), "stderr: {}", String::from_utf8_lossy(&st1.stderr));
+    assert!(
+        st1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&st1.stderr)
+    );
     let out1 = String::from_utf8_lossy(&st1.stdout);
     assert!(out1.contains("[PENDING]"), "out1={out1}");
     assert!(out1.contains("Summary: 0 applied, 3 pending"), "out1={out1}");
@@ -832,7 +866,11 @@ fn cli_migrate_status_and_up_work_end_to_end() {
         .arg(&tmp_conf)
         .output()
         .unwrap();
-    assert!(up1.status.success(), "stderr: {}", String::from_utf8_lossy(&up1.stderr));
+    assert!(
+        up1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&up1.stderr)
+    );
     let out_up1 = String::from_utf8_lossy(&up1.stdout);
     assert!(out_up1.contains("applied=3, skipped=0"), "out_up1={out_up1}");
 
@@ -842,7 +880,11 @@ fn cli_migrate_status_and_up_work_end_to_end() {
         .arg(&tmp_conf)
         .output()
         .unwrap();
-    assert!(st2.status.success(), "stderr: {}", String::from_utf8_lossy(&st2.stderr));
+    assert!(
+        st2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&st2.stderr)
+    );
     let out2 = String::from_utf8_lossy(&st2.stdout);
     assert!(out2.contains("[APPLIED]"), "out2={out2}");
     assert!(out2.contains("Summary: 3 applied, 0 pending"), "out2={out2}");
@@ -853,7 +895,11 @@ fn cli_migrate_status_and_up_work_end_to_end() {
         .arg(&tmp_conf)
         .output()
         .unwrap();
-    assert!(up2.status.success(), "stderr: {}", String::from_utf8_lossy(&up2.stderr));
+    assert!(
+        up2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&up2.stderr)
+    );
     let out_up2 = String::from_utf8_lossy(&up2.stdout);
     assert!(out_up2.contains("applied=0, skipped=3"), "out_up2={out_up2}");
 

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use mcp_config::mcp::{ArgConfig, CORSConfig, ItemsConfig, MCPConfig, RouterConfig, ServerConfig, ToolConfig};
+use mcp_config::mcp::{
+    ArgConfig, CORSConfig, ItemsConfig, MCPConfig, RouterConfig, ServerConfig, ToolConfig,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -144,9 +146,7 @@ pub fn import_openapi_spec_with_options(
         if p.is_empty() {
             let slug = url_safe_slug(&resolved_name);
             format!("{base_prefix}/{slug}")
-        } else if !base_prefix.is_empty()
-            && (p == base_prefix || p.starts_with(&format!("{base_prefix}/")))
-        {
+        } else if !base_prefix.is_empty() && (p == base_prefix || p.starts_with(&format!("{base_prefix}/"))) {
             p.to_string()
         } else {
             let clean = p.trim_start_matches('/');
@@ -164,7 +164,9 @@ pub fn import_openapi_spec_with_options(
 
     if let Some(paths) = doc["paths"].as_object() {
         for (path, path_item) in paths {
-            let Some(ops) = path_item.as_object() else { continue };
+            let Some(ops) = path_item.as_object() else {
+                continue;
+            };
             let path_params = path_item["parameters"].as_array();
             for (method, op) in ops {
                 let upper = method.to_uppercase();
@@ -312,7 +314,11 @@ pub fn import_openapi_spec_with_options(
                 }
 
                 let mut args = Vec::with_capacity(
-                    path_args.len() + query_args.len() + body_args.len() + form_args.len() + header_args.len(),
+                    path_args.len()
+                        + query_args.len()
+                        + body_args.len()
+                        + form_args.len()
+                        + header_args.len(),
                 );
                 args.extend(path_args);
                 args.extend(query_args);
@@ -416,9 +422,7 @@ fn parse_openapi_doc(raw: &str) -> Result<Value, String> {
         && !obj.contains_key("paths")
         && !obj.contains_key("info")
     {
-        return Err(
-            "invalid openapi spec: missing openapi/swagger/info/paths section".to_string(),
-        );
+        return Err("invalid openapi spec: missing openapi/swagger/info/paths section".to_string());
     }
     Ok(doc)
 }
@@ -545,7 +549,9 @@ fn count_operations(doc: &Value) -> usize {
     let mut count = 0;
     if let Some(paths) = doc["paths"].as_object() {
         for path_item in paths.values() {
-            let Some(ops) = path_item.as_object() else { continue };
+            let Some(ops) = path_item.as_object() else {
+                continue;
+            };
             for method in ops.keys() {
                 if matches!(
                     method.to_ascii_uppercase().as_str(),

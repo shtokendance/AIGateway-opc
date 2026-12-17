@@ -32,13 +32,21 @@ fn collect_defines(nodes: &[Node], defs: &mut BTreeMap<String, Vec<Node>>) {
                 defs.entry(name.clone()).or_insert_with(|| body.clone());
                 collect_defines(body, defs);
             }
-            Node::If { branches, else_branch } => {
+            Node::If {
+                branches,
+                else_branch,
+            } => {
                 for (_, b) in branches {
                     collect_defines(b, defs);
                 }
                 collect_defines(else_branch, defs);
             }
-            Node::Range { body, else_branch, .. } | Node::With { body, else_branch, .. } => {
+            Node::Range {
+                body, else_branch, ..
+            }
+            | Node::With {
+                body, else_branch, ..
+            } => {
                 collect_defines(body, defs);
                 collect_defines(else_branch, defs);
             }
@@ -89,7 +97,10 @@ fn eval_nodes(
                     out.push_str(&value_to_string(&val));
                 }
             }
-            Node::If { branches, else_branch } => {
+            Node::If {
+                branches,
+                else_branch,
+            } => {
                 let mut matched = false;
                 for (cond, body) in branches {
                     let val = eval_pipeline(cond, dot, vars, ctx)?;
@@ -200,7 +211,9 @@ fn eval_command(
         return eval_expr(first, dot, vars, ctx);
     }
 
-    Err(TemplateError::Eval("non-function command cannot take arguments".into()))
+    Err(TemplateError::Eval(
+        "non-function command cannot take arguments".into(),
+    ))
 }
 
 fn eval_expr(

@@ -30,9 +30,8 @@ use crate::protocol::{
     APP_NAME, CallToolResult, ERR_CONNECTION_CLOSED, ERR_HEADER_MISMATCH, ERR_INTERNAL_ERROR,
     ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE_ERROR,
     ERR_PROTOCOL_VERSION_MISMATCH, ERR_REQUEST_TIMEOUT, HEADER_LAST_EVENT_ID, HEADER_MCP_METHOD,
-    HEADER_MCP_NAME, HEADER_MCP_PROTOCOL_VERSION, HEADER_MCP_SESSION_ID, JsonRpcRequest,
-    JsonRpcResponse, LATEST_PROTOCOL_VERSION, META_PROTOCOL_VERSION, META_SERVER_INFO,
-    PROTOCOL_VERSION_20260728,
+    HEADER_MCP_NAME, HEADER_MCP_PROTOCOL_VERSION, HEADER_MCP_SESSION_ID, JsonRpcRequest, JsonRpcResponse,
+    LATEST_PROTOCOL_VERSION, META_PROTOCOL_VERSION, META_SERVER_INFO, PROTOCOL_VERSION_20260728,
 };
 use crate::session::{SessionStore, SseEvent};
 use crate::stdio::StdioPool;
@@ -219,11 +218,7 @@ async fn dispatch_mcp(
             } else {
                 let mut auth_denied: Option<Response> = None;
                 let mut verified_jwt_claims: Option<BTreeMap<String, Value>> = None;
-                let auth_mode = ep
-                    .auth_mode
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
+                let auth_mode = ep.auth_mode.as_deref().map(str::trim).filter(|s| !s.is_empty());
 
                 match auth_mode {
                     Some(m) if m.eq_ignore_ascii_case("oauth2") => {
@@ -250,22 +245,24 @@ async fn dispatch_mcp(
                         if explicit_jwt {
                             let tenant_secret = state.tenant_auth.get_secret(&ep.tenant);
                             let require_jwt = jwt_required_for_request(&method, &suffix, &body);
-                            let token_opt = extract_bearer_token(&headers).map(ToOwned::to_owned).or_else(|| {
-                                if method == Method::GET && suffix == "/sse" {
-                                    extract_query_param(uri.query(), "token")
-                                        .or_else(|| extract_query_param(uri.query(), "access_token"))
-                                        .filter(|s| !s.is_empty())
-                                } else {
-                                    None
-                                }
-                            });
+                            let token_opt =
+                                extract_bearer_token(&headers).map(ToOwned::to_owned).or_else(|| {
+                                    if method == Method::GET && suffix == "/sse" {
+                                        extract_query_param(uri.query(), "token")
+                                            .or_else(|| extract_query_param(uri.query(), "access_token"))
+                                            .filter(|s| !s.is_empty())
+                                    } else {
+                                        None
+                                    }
+                                });
 
                             if !require_jwt {
                                 // Discovery, handshake, and catalog listing (`initialize`, `tools/list`,
                                 // `prompts/list`, `resources/list`, `server/discover`, `GET /sse`, etc.)
                                 // do not require a JWT. If a valid tenant JWT is supplied anyway, verify it
                                 // best-effort so Claims are available to session state or upstream proxies.
-                                if let (Some(secret), Some(tok)) = (tenant_secret.as_deref(), token_opt.as_deref())
+                                if let (Some(secret), Some(tok)) =
+                                    (tenant_secret.as_deref(), token_opt.as_deref())
                                     && let Ok(claims) = verify_tenant_jwt(tok, secret.as_bytes())
                                 {
                                     verified_jwt_claims = Some(claims);
@@ -298,18 +295,19 @@ async fn dispatch_mcp(
                                         } else if method == Method::POST && suffix == "/message" {
                                             // Allow Legacy SSE `/message` invocation without re-sending Authorization
                                             // only when the target session was JWT-verified on `GET /sse` for this prefix.
-                                            let session_ok = match extract_query_param(uri.query(), "sessionId")
-                                                .filter(|s| !s.is_empty())
-                                            {
-                                                Some(sid) => match state.sessions.get(&sid).await {
-                                                    Some(sess) => {
-                                                        sess.prefix == ep.prefix
-                                                            && sess.request_info().await.jwt_verified
-                                                    }
+                                            let session_ok =
+                                                match extract_query_param(uri.query(), "sessionId")
+                                                    .filter(|s| !s.is_empty())
+                                                {
+                                                    Some(sid) => match state.sessions.get(&sid).await {
+                                                        Some(sess) => {
+                                                            sess.prefix == ep.prefix
+                                                                && sess.request_info().await.jwt_verified
+                                                        }
+                                                        None => false,
+                                                    },
                                                     None => false,
-                                                },
-                                                None => false,
-                                            };
+                                                };
                                             if !session_ok {
                                                 auth_denied = Some(unauthorized_response(
                                                     "JWT",
@@ -343,7 +341,8 @@ async fn dispatch_mcp(
                                 handle_sse_connect(&state, &ep, &uri, &headers, verified_jwt_claims).await
                             }
                             (Method::POST, "/message") => {
-                                match extract_query_param(uri.query(), "sessionId").filter(|s| !s.is_empty()) {
+                                match extract_query_param(uri.query(), "sessionId").filter(|s| !s.is_empty())
+                                {
                                     Some(session_id) => {
                                         handle_sse_message(
                                             &state,
@@ -356,11 +355,21 @@ async fn dispatch_mcp(
                                         )
                                         .await
                                     }
-                                    None => (StatusCode::NOT_FOUND, "Missing sessionId parameter").into_response(),
+                                    None => {
+                                        (StatusCode::NOT_FOUND, "Missing sessionId parameter").into_response()
+                                    }
                                 }
                             }
                             (Method::POST, "/mcp") => {
-                                handle_streamable_post(&state, &ep, &uri, &headers, &body, verified_jwt_claims).await
+                                handle_streamable_post(
+                                    &state,
+                                    &ep,
+                                    &uri,
+                                    &headers,
+                                    &body,
+                                    verified_jwt_claims,
+                                )
+                                .await
                             }
                             (Method::GET, "/mcp") => {
                                 handle_streamable_get(&state, &ep, &uri, &headers, verified_jwt_claims).await
@@ -484,35 +493,38 @@ fn live_sse_tail(
     closed_rx: watch::Receiver<bool>,
     guard: SessionGaugeGuard,
 ) -> BoxStream<'static, Result<Event, Infallible>> {
-    stream::unfold((rx, closed_rx, guard), |(mut rx, mut closed_rx, guard)| async move {
-        if *closed_rx.borrow() {
-            return None;
-        }
-        loop {
-            tokio::select! {
-                changed = closed_rx.changed() => {
-                    if changed.is_err() || *closed_rx.borrow() {
-                        return None;
-                    }
-                }
-                recv = rx.recv() => {
-                    match recv {
-                        Ok(ev) => {
-                            let item = Ok::<Event, Infallible>(
-                                Event::default()
-                                    .id(ev.id.to_string())
-                                    .event(ev.event)
-                                    .data(ev.data),
-                            );
-                            return Some((item, (rx, closed_rx, guard)));
+    stream::unfold(
+        (rx, closed_rx, guard),
+        |(mut rx, mut closed_rx, guard)| async move {
+            if *closed_rx.borrow() {
+                return None;
+            }
+            loop {
+                tokio::select! {
+                    changed = closed_rx.changed() => {
+                        if changed.is_err() || *closed_rx.borrow() {
+                            return None;
                         }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => return None,
+                    }
+                    recv = rx.recv() => {
+                        match recv {
+                            Ok(ev) => {
+                                let item = Ok::<Event, Infallible>(
+                                    Event::default()
+                                        .id(ev.id.to_string())
+                                        .event(ev.event)
+                                        .data(ev.data),
+                                );
+                                return Some((item, (rx, closed_rx, guard)));
+                            }
+                            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                            Err(broadcast::error::RecvError::Closed) => return None,
+                        }
                     }
                 }
             }
-        }
-    })
+        },
+    )
     .boxed()
 }
 
@@ -543,9 +555,7 @@ async fn handle_sse_connect(
             } else {
                 replay_stream.boxed()
             };
-        let mut resp = Sse::new(stream)
-            .keep_alive(KeepAlive::default())
-            .into_response();
+        let mut resp = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
         if let Ok(hv) = HeaderValue::from_str(sid) {
             resp.headers_mut().insert(HEADER_MCP_SESSION_ID, hv);
         }
@@ -567,9 +577,7 @@ async fn handle_sse_connect(
     let tail = live_sse_tail(rx, closed_rx, guard);
     let stream: BoxStream<'static, Result<Event, Infallible>> = first.chain(tail).boxed();
 
-    let mut resp = Sse::new(stream)
-        .keep_alive(KeepAlive::default())
-        .into_response();
+    let mut resp = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
     if let Ok(hv) = HeaderValue::from_str(&sid) {
         resp.headers_mut().insert(HEADER_MCP_SESSION_ID, hv);
     }
@@ -577,7 +585,10 @@ async fn handle_sse_connect(
 }
 
 fn build_sse_endpoint_uri(ep: &ResolvedEndpoint, session_id: &str) -> String {
-    let base_endpoint = format!("{}/message?sessionId={session_id}", ep.prefix.trim_end_matches('/'));
+    let base_endpoint = format!(
+        "{}/message?sessionId={session_id}",
+        ep.prefix.trim_end_matches('/')
+    );
     match ep.sse_prefix.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(sp) => {
             let trimmed = sp.trim_end_matches('/');
@@ -697,32 +708,34 @@ fn extract_body_protocol_version(rpc: &JsonRpcRequest) -> Option<&str> {
 }
 
 /// Strict validation matching `unla/internal/core/streamable.go:228-269`.
-fn validate_modern_headers(headers: &HeaderMap, rpc: &JsonRpcRequest) -> Result<(), JsonRpcResponse> {
+fn validate_modern_headers(headers: &HeaderMap, rpc: &JsonRpcRequest) -> Result<(), Box<JsonRpcResponse>> {
     let hdr_ver = headers
         .get(HEADER_MCP_PROTOCOL_VERSION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if hdr_ver.is_empty() {
-        return Err(JsonRpcResponse::err(
+        return Err(Box::new(JsonRpcResponse::err(
             rpc.id.clone(),
             ERR_HEADER_MISMATCH,
             format!("missing required header: {HEADER_MCP_PROTOCOL_VERSION}"),
-        ));
+        )));
     }
     let body_ver = extract_body_protocol_version(rpc).unwrap_or("");
     if body_ver.is_empty() {
-        return Err(JsonRpcResponse::err(
+        return Err(Box::new(JsonRpcResponse::err(
             rpc.id.clone(),
             ERR_HEADER_MISMATCH,
             format!("missing required request metadata: {META_PROTOCOL_VERSION}"),
-        ));
+        )));
     }
     if hdr_ver != body_ver {
-        return Err(JsonRpcResponse::err(
+        return Err(Box::new(JsonRpcResponse::err(
             rpc.id.clone(),
             ERR_HEADER_MISMATCH,
-            format!("{HEADER_MCP_PROTOCOL_VERSION} header value \"{hdr_ver}\" does not match body value \"{body_ver}\""),
-        ));
+            format!(
+                "{HEADER_MCP_PROTOCOL_VERSION} header value \"{hdr_ver}\" does not match body value \"{body_ver}\""
+            ),
+        )));
     }
 
     let hdr_method = headers
@@ -730,40 +743,55 @@ fn validate_modern_headers(headers: &HeaderMap, rpc: &JsonRpcRequest) -> Result<
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if hdr_method.is_empty() {
-        return Err(JsonRpcResponse::err(
+        return Err(Box::new(JsonRpcResponse::err(
             rpc.id.clone(),
             ERR_HEADER_MISMATCH,
             format!("missing required header: {HEADER_MCP_METHOD}"),
-        ));
+        )));
     }
     if hdr_method != rpc.method {
-        return Err(JsonRpcResponse::err(
+        return Err(Box::new(JsonRpcResponse::err(
             rpc.id.clone(),
             ERR_HEADER_MISMATCH,
-            format!("{HEADER_MCP_METHOD} header value \"{hdr_method}\" does not match body value \"{}\"", rpc.method),
-        ));
+            format!(
+                "{HEADER_MCP_METHOD} header value \"{hdr_method}\" does not match body value \"{}\"",
+                rpc.method
+            ),
+        )));
     }
 
     let expected_name: Option<String> = match rpc.method.as_str() {
         "tools/call" | "prompts/get" => {
             let Some(params) = rpc.params.as_ref().and_then(Value::as_object) else {
-                return Err(JsonRpcResponse::err(
+                return Err(Box::new(JsonRpcResponse::err(
                     rpc.id.clone(),
                     ERR_HEADER_MISMATCH,
                     "invalid request parameters: expected object",
-                ));
+                )));
             };
-            Some(params.get("name").and_then(Value::as_str).unwrap_or("").to_string())
+            Some(
+                params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            )
         }
         "resources/read" => {
             let Some(params) = rpc.params.as_ref().and_then(Value::as_object) else {
-                return Err(JsonRpcResponse::err(
+                return Err(Box::new(JsonRpcResponse::err(
                     rpc.id.clone(),
                     ERR_HEADER_MISMATCH,
                     "invalid request parameters: expected object",
-                ));
+                )));
             };
-            Some(params.get("uri").and_then(Value::as_str).unwrap_or("").to_string())
+            Some(
+                params
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            )
         }
         _ => None,
     };
@@ -774,11 +802,11 @@ fn validate_modern_headers(headers: &HeaderMap, rpc: &JsonRpcRequest) -> Result<
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
         if hdr_name.is_empty() {
-            return Err(JsonRpcResponse::err(
+            return Err(Box::new(JsonRpcResponse::err(
                 rpc.id.clone(),
                 ERR_HEADER_MISMATCH,
                 format!("missing required header: {HEADER_MCP_NAME}"),
-            ));
+            )));
         }
         let decoded = decode_mcp_name_header(hdr_name).map_err(|e| {
             JsonRpcResponse::err(
@@ -788,11 +816,13 @@ fn validate_modern_headers(headers: &HeaderMap, rpc: &JsonRpcRequest) -> Result<
             )
         })?;
         if decoded != expected {
-            return Err(JsonRpcResponse::err(
+            return Err(Box::new(JsonRpcResponse::err(
                 rpc.id.clone(),
                 ERR_HEADER_MISMATCH,
-                format!("{HEADER_MCP_NAME} header value \"{decoded}\" does not match body value \"{expected}\""),
-            ));
+                format!(
+                    "{HEADER_MCP_NAME} header value \"{decoded}\" does not match body value \"{expected}\""
+                ),
+            )));
         }
     }
 
@@ -864,7 +894,7 @@ async fn handle_streamable_post(
 
     if is_modern {
         if let Err(err_resp) = validate_modern_headers(headers, &rpc) {
-            return (StatusCode::BAD_REQUEST, Json(err_resp)).into_response();
+            return (StatusCode::BAD_REQUEST, Json(*err_resp)).into_response();
         }
         let requested_version = extract_body_protocol_version(&rpc).unwrap_or("");
         if requested_version != PROTOCOL_VERSION_20260728 {

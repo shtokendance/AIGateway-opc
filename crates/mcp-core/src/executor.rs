@@ -218,7 +218,11 @@ impl HttpExecutor {
         pinned_dns: Option<&(String, std::net::SocketAddr)>,
     ) -> Result<reqwest::Client, CoreError> {
         if let Some(p) = proxy {
-            let scheme = if p.proxy_type.is_empty() { "http" } else { p.proxy_type.as_str() };
+            let scheme = if p.proxy_type.is_empty() {
+                "http"
+            } else {
+                p.proxy_type.as_str()
+            };
             let proxy_url = format!("{scheme}://{}:{}", p.host, p.port);
             {
                 let guard = self.proxy_clients.read().await;
@@ -302,7 +306,9 @@ impl HttpExecutor {
                 if let Some(map) = header_map_opt {
                     for (hk, hv) in map {
                         let canonical = canonical_header_key(&hk);
-                        if self.forward.header.override_existing || !incoming_req.headers.contains_key(&canonical) {
+                        if self.forward.header.override_existing
+                            || !incoming_req.headers.contains_key(&canonical)
+                        {
                             incoming_req.headers.insert(canonical, scalar_to_str(&hv));
                         }
                     }
@@ -332,8 +338,8 @@ impl HttpExecutor {
 
         let endpoint_raw = render_template(&tool.endpoint, &endpoint_ctx)?;
         let pinned_dns = self.acl.resolve_and_check_async(&endpoint_raw).await?;
-        let mut target_url =
-            Url::parse(&endpoint_raw).map_err(|e| CoreError::BadRequest(format!("invalid tool endpoint: {e}")))?;
+        let mut target_url = Url::parse(&endpoint_raw)
+            .map_err(|e| CoreError::BadRequest(format!("invalid tool endpoint: {e}")))?;
 
         // Inject query-positioned arguments (skip empty/null values matching `tool.go:220-230`).
         {
@@ -508,7 +514,11 @@ impl HttpExecutor {
                     return Err(CoreError::Upstream("stopped after 10 redirects".into()));
                 }
                 let status_code = resp.status().as_u16();
-                let Some(loc) = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()) else {
+                let Some(loc) = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                else {
                     break;
                 };
                 let next_url = resp
@@ -696,7 +706,11 @@ impl HttpExecutor {
         Ok(out)
     }
 
-    pub async fn proxy_mcp_http(&self, upstream_url: &str, rpc: &JsonRpcRequest) -> Result<JsonRpcResponse, CoreError> {
+    pub async fn proxy_mcp_http(
+        &self,
+        upstream_url: &str,
+        rpc: &JsonRpcRequest,
+    ) -> Result<JsonRpcResponse, CoreError> {
         self.proxy_mcp_streamable_with_options(
             upstream_url,
             upstream_url,
@@ -883,7 +897,9 @@ impl HttpExecutor {
         if let Some(ref s) = sid {
             nreq = nreq.header("Mcp-Session-Id", s);
         }
-        let _ = nreq.json(&notif).send().await;
+        if let Err(err) = nreq.json(&notif).send().await {
+            tracing::debug!(url = %upstream_url, error = %err, "upstream notifications/initialized send failed");
+        }
 
         let sess = UpstreamStreamableSession {
             session_id: sid,
@@ -1127,7 +1143,8 @@ impl HttpExecutor {
             )));
         }
 
-        let base_url = Url::parse(sse_url).map_err(|e| CoreError::BadRequest(format!("invalid sse url: {e}")))?;
+        let base_url =
+            Url::parse(sse_url).map_err(|e| CoreError::BadRequest(format!("invalid sse url: {e}")))?;
         let mut buf = String::new();
         let mut cur_event = String::new();
         let mut cur_data = String::new();
@@ -1165,7 +1182,8 @@ impl HttpExecutor {
             }
         }
 
-        let post_url = post_url.ok_or_else(|| CoreError::Upstream("upstream sse did not emit endpoint".into()))?;
+        let post_url =
+            post_url.ok_or_else(|| CoreError::Upstream("upstream sse did not emit endpoint".into()))?;
         let rpc_client = self.client_for_upstream(&post_url, proxy, false).await?;
         let pending: Arc<Mutex<HashMap<String, oneshot::Sender<JsonRpcResponse>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -1182,16 +1200,19 @@ impl HttpExecutor {
                     let line = buf[..idx].trim_end_matches('\r').to_string();
                     buf.drain(..=idx);
                     if line.is_empty() {
-                        if (ev_name.is_empty() || ev_name == "message") && !ev_data.is_empty() {
-                            if let Ok(rpc_resp) = serde_json::from_str::<JsonRpcResponse>(&ev_data) {
-                                let key = rpc_resp
-                                    .id
-                                    .as_ref()
-                                    .map(|v| v.to_string())
-                                    .unwrap_or_else(|| "null".into());
-                                if let Some(tx) = pending_bg.lock().await.remove(&key) {
-                                    let _ = tx.send(rpc_resp);
-                                }
+                        if (ev_name.is_empty() || ev_name == "message")
+                            && !ev_data.is_empty()
+                            && let Ok(rpc_resp) = serde_json::from_str::<JsonRpcResponse>(&ev_data)
+                        {
+                            let key = rpc_resp
+                                .id
+                                .as_ref()
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|| "null".into());
+                            if let Some(tx) = pending_bg.lock().await.remove(&key)
+                                && let Err(err) = tx.send(rpc_resp)
+                            {
+                                tracing::trace!(key = %key, error = ?err, "pending rpc caller dropped before response");
                             }
                         }
                         ev_name.clear();
@@ -1323,7 +1344,9 @@ impl HttpExecutor {
             .url
             .as_deref()
             .filter(|u| !u.trim().is_empty())
-            .ok_or_else(|| CoreError::BadRequest(format!("{} mcpServer '{}' missing url", ms.server_type, ms.name)))?;
+            .ok_or_else(|| {
+                CoreError::BadRequest(format!("{} mcpServer '{}' missing url", ms.server_type, ms.name))
+            })?;
         let ctx = Self::build_proxy_template_context(None, Some(&ms.config))?;
         let resolved_url = Self::render_proxy_url(raw_url, &ctx)?;
         let fwd_headers = self.build_proxy_forward_headers(&ctx, None, Some(&ms.headers))?;
@@ -1337,7 +1360,9 @@ impl HttpExecutor {
 
         match ms.server_type.as_str() {
             "streamable-http" => {
-                let rpc_client = self.client_for_upstream(&resolved_url, ms.proxy.as_ref(), false).await?;
+                let rpc_client = self
+                    .client_for_upstream(&resolved_url, ms.proxy.as_ref(), false)
+                    .await?;
                 let init_req = JsonRpcRequest {
                     jsonrpc: "2.0".into(),
                     id: Some(json!("__gateway_probe_init__")),
@@ -1352,7 +1377,8 @@ impl HttpExecutor {
                     })),
                 };
                 let (init_resp, sid) =
-                    Self::post_streamable_rpc_raw(&rpc_client, &resolved_url, &init_req, &fwd_headers, None).await?;
+                    Self::post_streamable_rpc_raw(&rpc_client, &resolved_url, &init_req, &fwd_headers, None)
+                        .await?;
                 if let Some(err) = init_resp.error {
                     return Err(CoreError::Upstream(format!(
                         "upstream streamable initialize failed: {} ({})",
@@ -1374,7 +1400,9 @@ impl HttpExecutor {
                 if let Some(ref s) = sid {
                     nreq = nreq.header("Mcp-Session-Id", s);
                 }
-                let _ = nreq.json(&notif).send().await;
+                if let Err(err) = nreq.json(&notif).send().await {
+                    tracing::debug!(url = %resolved_url, error = %err, "upstream notifications/initialized send failed");
+                }
 
                 let (tools_resp, _) = Self::post_streamable_rpc_raw(
                     &rpc_client,
@@ -1385,13 +1413,15 @@ impl HttpExecutor {
                 )
                 .await?;
 
-                if let Some(ref s) = sid {
-                    let _ = rpc_client
+                if let Some(ref s) = sid
+                    && let Err(err) = rpc_client
                         .delete(&resolved_url)
                         .headers(fwd_headers.clone())
                         .header("Mcp-Session-Id", s)
                         .send()
-                        .await;
+                        .await
+                {
+                    tracing::debug!(url = %resolved_url, error = %err, "upstream session cleanup DELETE failed");
                 }
 
                 if let Some(err) = tools_resp.error {
@@ -1429,7 +1459,9 @@ impl HttpExecutor {
                 })
             }
             "sse" => {
-                let sse_client = self.client_for_upstream(&resolved_url, ms.proxy.as_ref(), true).await?;
+                let sse_client = self
+                    .client_for_upstream(&resolved_url, ms.proxy.as_ref(), true)
+                    .await?;
                 let conn = self
                     .connect_raw_sse(&sse_client, &resolved_url, &fwd_headers, ms.proxy.as_ref())
                     .await?;
@@ -1496,12 +1528,7 @@ fn is_hop_by_hop_or_protocol_header(name: &str) -> bool {
     is_transport_hop_by_hop_header(name)
         || matches!(
             name.to_ascii_lowercase().as_str(),
-            "content-type"
-                | "accept"
-                | "mcp-session-id"
-                | "mcp-protocol-version"
-                | "mcp-method"
-                | "mcp-name"
+            "content-type" | "accept" | "mcp-session-id" | "mcp-protocol-version" | "mcp-method" | "mcp-name"
         )
 }
 
@@ -1608,7 +1635,9 @@ pub fn decode_content_encodings(mut body: Vec<u8>, header: &str) -> Result<Vec<u
                 }
             }
             other => {
-                return Err(CoreError::Upstream(format!("unsupported content encoding: {other}")));
+                return Err(CoreError::Upstream(format!(
+                    "unsupported content encoding: {other}"
+                )));
             }
         };
     }

@@ -22,13 +22,18 @@ pub struct GatewayMetrics {
 
 impl Default for GatewayMetrics {
     fn default() -> Self {
-        Self::new("mcp_gateway", None)
+        // ohmyrust:allow PROD_UNWRAP reason = "static default metric descriptors with fixed namespace and default buckets are guaranteed valid by prometheus"
+        Self::try_new("mcp_gateway", None).expect("static default gateway metrics are valid")
     }
 }
 
 impl GatewayMetrics {
-    pub fn new(namespace: &str, buckets: Option<Vec<f64>>) -> Self {
-        let ns = if namespace.is_empty() { "mcp_gateway" } else { namespace };
+    pub fn try_new(namespace: &str, buckets: Option<Vec<f64>>) -> Result<Self, prometheus::Error> {
+        let ns = if namespace.is_empty() {
+            "mcp_gateway"
+        } else {
+            namespace
+        };
         let registry = Registry::new();
         let make_hist = |name: &str, help: &str| {
             let mut opts = HistogramOpts::new(name, help).namespace(ns);
@@ -41,69 +46,73 @@ impl GatewayMetrics {
         };
 
         let http_requests_total = IntCounterVec::new(
-            Opts::new("http_requests_total", "Total HTTP requests handled by MCP gateway").namespace(ns),
+            Opts::new(
+                "http_requests_total",
+                "Total HTTP requests handled by MCP gateway",
+            )
+            .namespace(ns),
             &["method", "route", "status"],
-        )
-        .expect("http_requests_total metric");
+        )?;
         let http_request_duration_seconds = HistogramVec::new(
             make_hist("http_request_duration_seconds", "HTTP request latency in seconds"),
             &["method", "route", "status"],
-        )
-        .expect("http_request_duration_seconds metric");
+        )?;
         let http_requests_inflight = GaugeVec::new(
             Opts::new("http_requests_inflight", "In-flight HTTP requests").namespace(ns),
             &["route"],
-        )
-        .expect("http_requests_inflight metric");
+        )?;
 
         let mcp_requests_total = IntCounterVec::new(
             Opts::new("mcp_requests_total", "Total MCP JSON-RPC requests").namespace(ns),
             &["method"],
-        )
-        .expect("mcp_requests_total metric");
+        )?;
         let mcp_request_duration_seconds = HistogramVec::new(
-            make_hist("mcp_request_duration_seconds", "MCP JSON-RPC request latency in seconds"),
+            make_hist(
+                "mcp_request_duration_seconds",
+                "MCP JSON-RPC request latency in seconds",
+            ),
             &["method"],
-        )
-        .expect("mcp_request_duration_seconds metric");
+        )?;
         let mcp_requests_inflight = GaugeVec::new(
             Opts::new("mcp_requests_inflight", "In-flight MCP JSON-RPC requests").namespace(ns),
             &["method"],
-        )
-        .expect("mcp_requests_inflight metric");
+        )?;
 
         let tool_execution_total = IntCounterVec::new(
             Opts::new("tool_execution_total", "Total MCP tool executions").namespace(ns),
             &["tool_name", "status"],
-        )
-        .expect("tool_execution_total metric");
+        )?;
         let tool_execution_duration_seconds = HistogramVec::new(
-            make_hist("tool_execution_duration_seconds", "MCP tool execution latency in seconds"),
+            make_hist(
+                "tool_execution_duration_seconds",
+                "MCP tool execution latency in seconds",
+            ),
             &["tool_name", "status"],
-        )
-        .expect("tool_execution_duration_seconds metric");
+        )?;
         let tool_execution_inflight_requests = GaugeVec::new(
-            Opts::new("tool_execution_inflight_requests", "In-flight MCP tool executions").namespace(ns),
+            Opts::new(
+                "tool_execution_inflight_requests",
+                "In-flight MCP tool executions",
+            )
+            .namespace(ns),
             &["tool_name"],
-        )
-        .expect("tool_execution_inflight_requests metric");
+        )?;
 
         let active_sessions =
-            IntGauge::with_opts(Opts::new("active_sessions", "Number of active MCP sessions").namespace(ns))
-                .expect("active_sessions metric");
+            IntGauge::with_opts(Opts::new("active_sessions", "Number of active MCP sessions").namespace(ns))?;
 
-        let _ = registry.register(Box::new(http_requests_total.clone()));
-        let _ = registry.register(Box::new(http_request_duration_seconds.clone()));
-        let _ = registry.register(Box::new(http_requests_inflight.clone()));
-        let _ = registry.register(Box::new(mcp_requests_total.clone()));
-        let _ = registry.register(Box::new(mcp_request_duration_seconds.clone()));
-        let _ = registry.register(Box::new(mcp_requests_inflight.clone()));
-        let _ = registry.register(Box::new(tool_execution_total.clone()));
-        let _ = registry.register(Box::new(tool_execution_duration_seconds.clone()));
-        let _ = registry.register(Box::new(tool_execution_inflight_requests.clone()));
-        let _ = registry.register(Box::new(active_sessions.clone()));
+        registry.register(Box::new(http_requests_total.clone()))?;
+        registry.register(Box::new(http_request_duration_seconds.clone()))?;
+        registry.register(Box::new(http_requests_inflight.clone()))?;
+        registry.register(Box::new(mcp_requests_total.clone()))?;
+        registry.register(Box::new(mcp_request_duration_seconds.clone()))?;
+        registry.register(Box::new(mcp_requests_inflight.clone()))?;
+        registry.register(Box::new(tool_execution_total.clone()))?;
+        registry.register(Box::new(tool_execution_duration_seconds.clone()))?;
+        registry.register(Box::new(tool_execution_inflight_requests.clone()))?;
+        registry.register(Box::new(active_sessions.clone()))?;
 
-        Self {
+        Ok(Self {
             registry: Arc::new(registry),
             http_requests_total,
             http_request_duration_seconds,
@@ -115,14 +124,16 @@ impl GatewayMetrics {
             tool_execution_duration_seconds,
             tool_execution_inflight_requests,
             active_sessions,
-        }
+        })
     }
 
     pub fn render_text(&self) -> String {
         let encoder = TextEncoder::new();
         let metric_families = self.registry.gather();
         let mut buf = Vec::new();
-        let _ = encoder.encode(&metric_families, &mut buf);
+        if let Err(err) = encoder.encode(&metric_families, &mut buf) {
+            tracing::warn!(error = %err, "failed to encode prometheus metrics");
+        }
         String::from_utf8_lossy(&buf).into_owned()
     }
 }

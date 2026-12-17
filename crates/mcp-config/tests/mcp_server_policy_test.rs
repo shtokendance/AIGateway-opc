@@ -62,7 +62,10 @@ mcpServers:
     assert_eq!(cfg.servers[0].instructions.as_deref(), Some("Use email format."));
     assert_eq!(cfg.mcp_servers[0].allowed_tools, None);
     assert!(cfg.mcp_servers[0].is_tool_allowed("anything"));
-    assert_eq!(cfg.mcp_servers[0].config.get("port").map(String::as_str), Some("8443"));
+    assert_eq!(
+        cfg.mcp_servers[0].config.get("port").map(String::as_str),
+        Some("8443")
+    );
     assert_eq!(cfg.mcp_servers[0].instructions_mode.as_deref(), Some("append"));
     assert_eq!(cfg.mcp_servers[0].proxy.as_ref().map(|p| p.port), Some(1080));
 
@@ -78,7 +81,10 @@ mcpServers:
     let reparsed = MCPConfig::from_yaml(&re_yaml).unwrap();
     assert_eq!(reparsed.mcp_servers[0].allowed_tools, None);
     assert_eq!(reparsed.mcp_servers[1].allowed_tools, Some(vec![]));
-    assert_eq!(reparsed.mcp_servers[2].allowed_tools, Some(vec!["search".to_string()]));
+    assert_eq!(
+        reparsed.mcp_servers[2].allowed_tools,
+        Some(vec!["search".to_string()])
+    );
 
     // 2. apply_tools_list_policy + apply_tool_call_meta
     let mut tools = vec![
@@ -232,13 +238,12 @@ mcpServers:
     let targeted = &cfg.mcp_servers[0];
     assert_eq!(targeted.args.len(), 8);
     assert_eq!(targeted.args[0], "srv.py");
-    assert_eq!(
-        targeted.args[1],
-        "--user_mobile={{.Request.Claims.user_mobile}}"
+    assert_eq!(targeted.args[1], "--user_mobile={{.Request.Claims.user_mobile}}");
+    assert!(
+        targeted
+            .args
+            .contains(&"--wecom_id={{.Request.Claims.wecom_id}}".to_string())
     );
-    assert!(targeted
-        .args
-        .contains(&"--wecom_id={{.Request.Claims.wecom_id}}".to_string()));
     assert!(targeted.uses_request_templates());
 
     let untouched = &cfg.mcp_servers[1];

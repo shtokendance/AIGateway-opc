@@ -205,13 +205,7 @@ for line in sys.stdin:
         .unwrap();
     assert_eq!(auth_resp.status(), 303);
     let loc = auth_resp.headers().get("location").unwrap().to_str().unwrap();
-    let code = loc
-        .split("code=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap();
+    let code = loc.split("code=").nth(1).unwrap().split('&').next().unwrap();
 
     let code_tok: Value = client
         .post(format!("{base}/token"))
@@ -460,12 +454,16 @@ async fn http_and_sse_mcp_proxy_auto_handshake_and_header_forwarding() {
                 async move {
                     let rx = rx_slot.lock().await.take().unwrap();
                     let first = stream::once(async {
-                        Ok::<Event, std::convert::Infallible>(Event::default().event("endpoint").data("/message"))
+                        Ok::<Event, std::convert::Infallible>(
+                            Event::default().event("endpoint").data("/message"),
+                        )
                     });
                     let tail = stream::unfold(rx, |mut rx| async move {
                         let data = rx.recv().await?;
                         Some((
-                            Ok::<Event, std::convert::Infallible>(Event::default().event("message").data(data)),
+                            Ok::<Event, std::convert::Infallible>(
+                                Event::default().event("message").data(data),
+                            ),
                             rx,
                         ))
                     });
