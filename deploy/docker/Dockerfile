@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # 基础镜像已预置：cmake/pkg-config/ca-certificates（builder）、ca-certificates/curl（runtime）
 # 以及 cargo 国内源（/usr/local/cargo/config.toml），构建时不再走 apt
-ARG RUST_IMAGE=registry.cidc-rp-12.joint.cmecloud.cn/blsh/rust:1.90-bookworm
+ARG RUST_IMAGE=registry.cidc-rp-12.joint.cmecloud.cn/blsh/rust:1.95-bookworm
 ARG DEBIAN_IMAGE=registry.cidc-rp-12.joint.cmecloud.cn/blsh/debian:12-slim
 
 FROM ${RUST_IMAGE} AS builder

@@ -1225,6 +1225,7 @@ mcpServers:
         ("user_mobile", "{{.Request.Claims.user_mobile}}"),
         ("user_sysno", "{{.Request.Claims.user_sysno}}"),
         ("user_name", "{{.Request.Claims.user_name}}"),
+        ("user_name_urlencoded", "{{urlquery .Request.Claims.user_name}}"),
         ("employee_id", "{{.Request.Claims.employee_id}}"),
         ("user_email", "{{.Request.Claims.user_email}}"),
         ("dept_code", "{{.Request.Claims.dept_code}}"),

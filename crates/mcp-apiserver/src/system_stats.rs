@@ -24,8 +24,7 @@ struct ProcessSampler {
 
 fn sum_non_loopback(net: &Networks) -> (u64, u64) {
     net.iter().fold((0_u64, 0_u64), |(rx, tx), (name, data)| {
-        let n = name.to_string_lossy();
-        if n == "lo" || n == "lo0" {
+        if name == "lo" || name == "lo0" {
             (rx, tx)
         } else {
             (rx.saturating_add(data.received()), tx.saturating_add(data.transmitted()))
@@ -36,23 +35,18 @@ fn sum_non_loopback(net: &Networks) -> (u64, u64) {
 /// Process-wide sampler for the current gateway/apiserver process and host NIC throughput.
 static SAMPLER: LazyLock<Mutex<ProcessSampler>> = LazyLock::new(|| {
     let pid = Pid::from_u32(std::process::id());
-    let (system, init_error) = match System::new() {
-        Ok(mut sys) => {
-            sys.refresh_memory();
-            sys.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&[pid]),
-                true,
-                ProcessRefreshKind::nothing().with_memory().with_cpu().with_tasks(),
-            );
-            (Some(sys), None)
-        }
-        Err(err) => (None, Some(err.to_string())),
-    };
-    let networks = Networks::new_with_refreshed_list().ok();
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory().with_cpu().with_tasks(),
+    );
+    let networks = Some(Networks::new_with_refreshed_list());
     Mutex::new(ProcessSampler {
-        system,
+        system: Some(sys),
         networks,
-        init_error,
+        init_error: None,
         pid,
         last_sample: Instant::now() - Duration::from_secs(1),
         rx_bps: 0.0,

@@ -12,7 +12,7 @@ services:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
       args:
-        RUST_IMAGE: ${RUST_IMAGE:-rust:1.90-bookworm}
+        RUST_IMAGE: ${RUST_IMAGE:-rust:1.95-bookworm}
         DEBIAN_IMAGE: ${DEBIAN_IMAGE:-debian:12-slim}
         APT_MIRROR: ${APT_MIRROR:-}
         CARGO_MIRROR: ${CARGO_MIRROR:-}
