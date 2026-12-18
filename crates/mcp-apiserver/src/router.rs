@@ -104,6 +104,7 @@ pub fn apiserver_router(state: ApiState) -> Router {
         )
         .route("/mcp/configs/{tenant}/{name}", delete(delete_config))
         .route("/mcp/configs/sync", post(sync_configs))
+        .route("/mcp/configs/normalize-yaml", post(normalize_config_yaml))
         .route("/mcp/configs/names", get(list_config_names))
         .route("/mcp/configs/versions", get(list_config_versions))
         .route(
@@ -1157,6 +1158,36 @@ async fn list_config_names(
 
 fn default_tenant() -> String {
     "default".into()
+}
+
+async fn normalize_config_yaml(
+    Extension(claims): Extension<JwtClaims>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let lang = Lang::from_headers(&headers);
+    if claims.role != "admin" {
+        return forbidden(lang.msg("ErrorForbidden"));
+    }
+    let mut cfg = match MCPConfig::from_yaml(&body) {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("invalid YAML: {e}") })),
+            )
+                .into_response();
+        }
+    };
+    cfg.apply_benlai_claim_headers();
+    if let Err(e) = cfg.validate() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response();
+    }
+    Json(json!({ "data": cfg })).into_response()
 }
 
 async fn clear_config_history(

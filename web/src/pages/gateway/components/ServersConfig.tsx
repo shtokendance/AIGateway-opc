@@ -22,6 +22,7 @@ import {
   Plus,
   Search,
   Server,
+  SlidersHorizontal,
   Trash2,
   Wrench,
   X,
@@ -31,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 
 import { injectBenlaiClaimHeaders, isBenlaiClaimsEnabledForServer } from '../constants/benlaiClaims';
 
+import { SectionHeading } from '@/components/SectionHeading';
 import type {
   ArgConfig,
   Gateway,
@@ -58,22 +60,20 @@ const ANNOTATION_BOOL_KEYS: AnnotationBoolKey[] = [
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
-function methodChipColor(
-  method: string | undefined,
-): 'primary' | 'success' | 'warning' | 'danger' | 'secondary' {
+function methodPillClass(method: string | undefined): string {
   switch ((method || 'GET').toUpperCase()) {
     case 'POST':
-      return 'success';
+      return 'bg-lime text-lime-ink';
     case 'PUT':
-      return 'warning';
-    case 'DELETE':
-      return 'danger';
     case 'PATCH':
-      return 'secondary';
+      return 'bg-peach text-peach-ink';
+    case 'DELETE':
+      return 'bg-danger-50 text-danger';
     default:
-      return 'primary';
+      return 'bg-lavender-soft text-lavender-ink';
   }
 }
+
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -861,7 +861,12 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
               {isExpanded && (
                 <CardBody className="p-4 flex flex-col gap-5">
                   {/* 1. 基本信息与使用说明 */}
-                  <div className="flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-white dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                    <SectionHeading
+                      icon={<Server className="w-4 h-4" />}
+                      tone="lavender"
+                      title={t('gateway.basic_info', '基础信息')}
+                    />
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <Input
                         size="sm"
@@ -908,35 +913,39 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
 
                   {/* 2. 公共配置变量 (Config) */}
                   <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-sm font-semibold text-foreground">
-                          {t('gateway.server_config_vars', '公共配置变量 (Config)')}
-                        </div>
-                        <div className="text-xs text-default-500">
-                          {t(
-                            'gateway.server_config_vars_hint',
-                            '在工具或端点模板中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}',
-                          )}
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="bordered"
-                        className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
-                        startContent={<Plus className="w-3.5 h-3.5" />}
-                        onPress={() => addConfigVar(serverIndex)}
-                      >
-                        {t('gateway.add_config_var', '添加变量')}
-                      </Button>
-                    </div>
+                    <SectionHeading
+                      icon={<SlidersHorizontal className="w-4 h-4" />}
+                      tone="lime"
+                      title={t('gateway.server_config_vars', '公共配置变量 (Config)')}
+                      hint={t(
+                        'gateway.server_config_vars_hint',
+                        '在工具或端点模板中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}',
+                      )}
+                      actions={
+                        <Button
+                          size="sm"
+                          variant="flat"
+                          radius="full"
+                          className="h-8 px-3 bg-white dark:bg-zinc-800 border border-black/[0.06] text-default-700 dark:text-zinc-200"
+                          startContent={<Plus className="w-3.5 h-3.5" />}
+                          onPress={() => addConfigVar(serverIndex)}
+                        >
+                          {t('gateway.add_config_var', '添加变量')}
+                        </Button>
+                      }
+                    />
 
                     {Object.entries(server.config || {}).map(([cfgKey, cfgVal], cfgIdx) => (
                       <div key={cfgIdx} className="flex items-center gap-2">
                         <Input
                           size="sm"
-                          variant="bordered"
+                          variant="flat"
+                          radius="lg"
                           className="flex-1"
+                          classNames={{
+                            inputWrapper: 'bg-lavender-soft/70 border border-lavender/60 shadow-none',
+                            input: 'font-mono font-medium text-lavender-ink',
+                          }}
                           aria-label={t('gateway.config_key_placeholder', '变量键名')}
                           placeholder={t('gateway.config_key_placeholder', '变量键名')}
                           value={cfgKey}
@@ -947,7 +956,12 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
                         <Input
                           size="sm"
                           variant="bordered"
+                          radius="lg"
                           className="flex-[2]"
+                          classNames={{
+                            inputWrapper: 'bg-white dark:bg-zinc-800 border-[#8e8e96] shadow-none',
+                            input: 'font-mono text-foreground',
+                          }}
                           aria-label={t('gateway.config_value_placeholder', '变量值或模板')}
                           placeholder={t('gateway.config_value_placeholder', '变量值或模板')}
                           value={String(cfgVal)}
@@ -971,21 +985,22 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
 
                   {/* 3. 工具配置 (HTTP Tools) */}
                   <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-sm font-semibold text-foreground">
-                          {t('gateway.http_tools_config', '工具配置 (HTTP Tools)')}
-                        </div>
-                        <div className="text-xs text-default-500">
-                          {t('gateway.http_tools_summary', {
-                            enabled: enabledDefinedCount,
-                            total: tools.length,
-                            defaultValue: `已勾选并暴露 ${enabledDefinedCount} / ${tools.length} 个工具（取消勾选仅对当前服务隐藏，不删除工具定义）`,
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-wrap">
+                    <SectionHeading
+                      icon={<Wrench className="w-4 h-4" />}
+                      tone="peach"
+                      title={t('gateway.http_tools_config', '工具配置 (HTTP Tools)')}
+                      hint={t(
+                        'gateway.http_tools_summary',
+                        `已勾选并暴露 ${enabledDefinedCount} / ${tools.length} 个工具（取消勾选仅对当前服务隐藏，不删除工具定义）`,
+                        { enabled: enabledDefinedCount, total: tools.length },
+                      )}
+                      badge={
+                        <span className="inline-flex items-center h-5 px-2 rounded-full bg-lime text-lime-ink text-[11px] font-medium tabular-nums">
+                          {enabledDefinedCount} / {tools.length}
+                        </span>
+                      }
+                      actions={
+                        <>
                         <Tabs
                           size="sm"
                           radius="full"
@@ -993,7 +1008,7 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
                           aria-label={t('gateway.http_tools_config', '工具配置 (HTTP Tools)')}
                           selectedKey={filterMode}
                           classNames={{
-                            tabList: 'bg-default-200/70 dark:bg-zinc-800 p-1',
+                            tabList: 'bg-[#ebebf0] dark:bg-zinc-800 p-1 border-0',
                             cursor: 'bg-content1 dark:bg-zinc-700 shadow-sm',
                             tabContent:
                               'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-semibold text-default-500',
@@ -1019,14 +1034,16 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
 
                         <Button
                           size="sm"
-                          color="primary"
+                          radius="full"
+                          className="h-8 px-3.5 bg-[#18181b] text-white font-medium"
                           startContent={<Plus className="w-3.5 h-3.5" />}
                           onPress={() => addToolToServer(serverIndex)}
                         >
                           {t('gateway.add_tool')}
                         </Button>
-                      </div>
-                    </div>
+                        </>
+                      }
+                    />
 
                     {unresolvedAllowed.length > 0 && (
                       <div className="rounded-medium border border-danger/30 bg-danger/10 p-3 space-y-2">
@@ -1151,14 +1168,9 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
 
                                   <div className="flex-1 min-w-[200px]">
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <Chip
-                                        size="sm"
-                                        variant="flat"
-                                        color={methodChipColor(tool.method)}
-                                        className="h-5 text-[11px] font-semibold"
-                                      >
+                                      <span className={`inline-flex items-center h-5 px-2 rounded-md text-[11px] font-semibold font-mono ${methodPillClass(tool.method)}`}>
                                         {tool.method || 'GET'}
-                                      </Chip>
+                                      </span>
                                       <code className="text-sm font-semibold text-foreground font-mono">
                                         {tool.name || `Tool ${toolIndex + 1}`}
                                       </code>
@@ -1186,16 +1198,15 @@ export function ServersConfig({ parsedConfig, updateConfig }: ServersConfigProps
                                         </Chip>
                                       )}
                                     </div>
-                                    {(tool.endpoint || tool.description) && (
-                                      <div className="text-xs text-default-500 mt-1 break-all line-clamp-2">
-                                        {tool.endpoint && (
-                                          <code className="font-mono text-default-700 dark:text-zinc-300">
-                                            {tool.endpoint}
-                                          </code>
-                                        )}
-                                        {tool.endpoint && tool.description && ' · '}
+                                    {tool.endpoint && (
+                                      <code className="inline-block max-w-full text-[11px] font-mono text-lavender-ink bg-lavender-soft/60 px-1.5 py-0.5 rounded mt-1 break-all">
+                                        {tool.endpoint}
+                                      </code>
+                                    )}
+                                    {tool.description && (
+                                      <p className="text-xs font-sans text-foreground/80 mt-1 line-clamp-2 leading-relaxed">
                                         {tool.description}
-                                      </div>
+                                      </p>
                                     )}
                                   </div>
 

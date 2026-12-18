@@ -19,6 +19,13 @@ export interface SystemStats {
   uptimeSecs: number;
 }
 
+export const normalizeConfigYaml = async (rawYaml: string): Promise<Gateway> => {
+  const response = await api.post('/mcp/configs/normalize-yaml', rawYaml, {
+    headers: { 'Content-Type': 'text/yaml' },
+  });
+  return response.data.data;
+};
+
 export const clearConfigHistory = async (tenant: string, name: string): Promise<{ deleted: number }> => {
   const response = await api.delete(
     `/mcp/configs/${encodeURIComponent(tenant)}/${encodeURIComponent(name)}/versions`,

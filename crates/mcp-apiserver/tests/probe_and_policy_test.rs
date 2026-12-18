@@ -395,7 +395,7 @@ async fn capabilities_cache_and_probe_endpoint_cover_http_sse_stdio_acl_and_rbac
     assert_eq!(st_data["serverInfo"]["name"], "kb-upstream");
     let raw_tools = st_data["tools"].as_array().unwrap();
     assert_eq!(raw_tools.len(), 2);
-    assert_eq!(raw_tools[0]["description"], "upstream search (ap-east)");
+    assert_eq!(raw_tools[0]["description"], "upstream search ({{ .Config.region }})");
     assert_eq!(raw_tools[1]["name"], "delete");
     assert!(
         !st_data["warnings"].as_array().unwrap().is_empty(),
@@ -467,7 +467,7 @@ for line in sys.stdin:
         .unwrap();
     assert_eq!(stdio_probe["data"]["upstreamInstructions"], "Stdio guide");
     assert_eq!(stdio_probe["data"]["tools"][0]["name"], "local_op");
-    assert_eq!(stdio_probe["data"]["tools"][0]["description"], "probe-env-ok");
+    assert_eq!(stdio_probe["data"]["tools"][0]["description"], "{{ .Config.tag }}");
 
     // 7. Probe respects InternalNetworkAcl -> 403
     let acl_cap = CapabilitiesCache::new(

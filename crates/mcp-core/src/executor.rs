@@ -1347,9 +1347,15 @@ impl HttpExecutor {
             .ok_or_else(|| {
                 CoreError::BadRequest(format!("{} mcpServer '{}' missing url", ms.server_type, ms.name))
             })?;
-        let ctx = Self::build_proxy_template_context(None, Some(&ms.config))?;
-        let resolved_url = Self::render_proxy_url(raw_url, &ctx)?;
-        let fwd_headers = self.build_proxy_forward_headers(&ctx, None, Some(&ms.headers))?;
+        // Design-time probe does not substitute .Config / .Request template values;
+        // connect using the raw URL and raw header strings as configured.
+        let resolved_url = raw_url.to_string();
+        let mut fwd_headers = HeaderMap::new();
+        for (k, v) in &ms.headers {
+            if let (Ok(hn), Ok(hv)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
+                fwd_headers.insert(hn, hv);
+            }
+        }
 
         let tools_req = JsonRpcRequest {
             jsonrpc: "2.0".into(),

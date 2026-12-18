@@ -79,6 +79,7 @@ import {
   updateMCPServer,
 } from '@/services/api';
 import type { Gateway, RouterConfig, ServerConfig, Tenant, ToolConfig, YAMLConfig } from '@/types/gateway';
+import { normalizeLegacyConfig } from '@/utils/legacy-config';
 import { FAST_MODAL_PROPS, getFastModalClassNames } from '@/utils/modal';
 import { toast } from '@/utils/toast';
 import { PRO_BUTTON, PRO_CARD, PRO_MODAL_CLASSNAMES, PRO_TABLE_CLASSNAMES } from '@/utils/ui';
@@ -283,14 +284,14 @@ export function GatewayManager() {
   }, [t]);
 
   const handleEdit = (server: Gateway) => {
-    const completeConfig = {
+    const completeConfig = normalizeLegacyConfig({
       ...defaultConfig,
       ...server,
       mcpServers: server.mcpServers || [],
       tools: server.tools || [],
       servers: server.servers || [],
       routers: server.routers || [],
-    };
+    });
     setCurrentMCPServer(completeConfig);
     setEditConfig(yaml.dump(completeConfig));
     setEditorSessionId((prev) => prev + 1);
@@ -352,7 +353,7 @@ export function GatewayManager() {
 
   const handleSave = async () => {
     try {
-      const parsedConfig = yaml.load(editConfig) as YAMLConfig;
+      const parsedConfig = normalizeLegacyConfig(yaml.load(editConfig) as YAMLConfig);
 
       if (parsedConfig.name && typeof parsedConfig.name === 'string' && parsedConfig.name.length > 50) {
         toast.error(t('gateway.name_length_error'));
@@ -455,7 +456,7 @@ export function GatewayManager() {
 
   const handleCreate = async () => {
     try {
-      const parsedConfig = yaml.load(newConfig) as YAMLConfig;
+      const parsedConfig = normalizeLegacyConfig(yaml.load(newConfig) as YAMLConfig);
 
       if (parsedConfig.name && typeof parsedConfig.name === 'string' && parsedConfig.name.length > 50) {
         toast.error(t('gateway.name_length_error'));

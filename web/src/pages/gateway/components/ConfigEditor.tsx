@@ -1,7 +1,7 @@
-import { Chip, Input, Select, SelectItem, Tab, Tabs } from '@heroui/react';
+import { Button, Chip, Input, Select, SelectItem, Tab, Tabs } from '@heroui/react';
 import Editor from '@monaco-editor/react';
 import yaml from 'js-yaml';
-import { Code2, FileSliders, MessageSquare, Route, Server, Terminal } from 'lucide-react';
+import { Code2, Download, FileSliders, MessageSquare, Route, Server, Terminal, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,8 +12,10 @@ import { PromptsConfig } from './PromptsConfig';
 import { RouterConfig } from './RouterConfig';
 import { ServersConfig } from './ServersConfig';
 
-import { getTenants } from '@/services/api';
+import { getTenants, normalizeConfigYaml } from '@/services/api';
 import { ConfigEditorProps, Gateway, Tenant } from '@/types/gateway';
+import { normalizeLegacyConfig } from '@/utils/legacy-config';
+import { toast } from '@/utils/toast';
 
 type SectionKey = 'http-servers' | 'mcp-servers' | 'routers' | 'prompts';
 
@@ -53,6 +55,35 @@ export function ConfigEditor({
   );
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [generalFormState, setGeneralFormState] = useState<{ name?: string; tenant?: string }>({});
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importingYaml, setImportingYaml] = useState(false);
+
+  const handleImportYamlFile = async (file: File) => {
+    setImportingYaml(true);
+    try {
+      const raw = await file.text();
+      const normalized = await normalizeConfigYaml(raw);
+      onChange(yaml.dump(normalized, { noRefs: true, lineWidth: -1 }));
+      setIsYamlMode(false);
+      toast.success(t('gateway.import_yaml_success'));
+    } catch {
+      toast.error(t('gateway.import_yaml_failed'));
+    } finally {
+      setImportingYaml(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleExportYaml = () => {
+    const name = parsedConfig?.name?.trim() || 'gateway-config';
+    const blob = new Blob([config], { type: 'text/yaml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name}.yaml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const updateConfig = useCallback(
     (newData: Partial<Gateway>) => {
@@ -98,7 +129,7 @@ export function ConfigEditor({
         return;
       }
 
-      const parsed = yaml.load(config) as Gateway;
+      const parsed = normalizeLegacyConfig(yaml.load(config) as Gateway);
       setParsedConfig(parsed);
       if (!hasAutoSelectedSection.current) {
         hasAutoSelectedSection.current = true;
@@ -164,7 +195,14 @@ export function ConfigEditor({
             tabContent:
               'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-medium text-default-500',
           }}
-          onSelectionChange={(key) => setIsYamlMode(String(key) === 'yaml')}
+          onSelectionChange={(key) => {
+            const nextYaml = String(key) === 'yaml';
+            if (!nextYaml && parsedConfig) {
+              const upgraded = yaml.dump(parsedConfig, { noRefs: true, lineWidth: -1 });
+              if (upgraded !== config) onChange(upgraded);
+            }
+            setIsYamlMode(nextYaml);
+          }}
         >
           <Tab
             key="form"
@@ -187,6 +225,39 @@ export function ConfigEditor({
             }
           />
         </Tabs>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".yaml,.yml"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportYamlFile(file);
+            }}
+          />
+          <Button
+            size="sm"
+            radius="full"
+            variant="flat"
+            isLoading={importingYaml}
+            className="h-8 px-3 bg-[#f4f4f7] dark:bg-zinc-800 text-default-700 dark:text-zinc-200 text-xs font-medium"
+            startContent={!importingYaml ? <Upload className="w-3.5 h-3.5" /> : undefined}
+            onPress={() => fileInputRef.current?.click()}
+          >
+            {t('gateway.import_yaml')}
+          </Button>
+          <Button
+            size="sm"
+            radius="full"
+            variant="flat"
+            className="h-8 px-3 bg-[#f4f4f7] dark:bg-zinc-800 text-default-700 dark:text-zinc-200 text-xs font-medium"
+            startContent={<Download className="w-3.5 h-3.5" />}
+            onPress={handleExportYaml}
+          >
+            {t('gateway.export_yaml')}
+          </Button>
+        </div>
       </div>
 
       {isYamlMode ? (
@@ -206,11 +277,15 @@ export function ConfigEditor({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <Input
               size="sm"
               variant="bordered"
+              radius="lg"
               labelPlacement="outside"
+              classNames={{
+                inputWrapper: 'h-10 min-h-10 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none data-[disabled=true]:bg-[#f4f4f7]',
+              }}
               label={t('gateway.name')}
               placeholder={t('gateway.name_placeholder', '输入配置名称')}
               value={generalFormState.name !== undefined ? generalFormState.name : parsedConfig?.name || ''}
@@ -225,7 +300,11 @@ export function ConfigEditor({
             <Select
               size="sm"
               variant="bordered"
+              radius="lg"
               labelPlacement="outside"
+              classNames={{
+                trigger: 'h-10 min-h-10 bg-white dark:bg-zinc-900 border-[#8e8e96] shadow-none',
+              }}
               label={t('gateway.tenant')}
               aria-label={t('gateway.tenant')}
               disallowEmptySelection

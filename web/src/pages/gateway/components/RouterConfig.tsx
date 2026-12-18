@@ -1,6 +1,8 @@
 import { Input, Select, SelectItem, Button, Switch, Checkbox, Chip, Accordion, AccordionItem } from "@heroui/react";
+import { Globe, Route, ShieldCheck } from 'lucide-react';
 import { useState } from "react";
 import { useTranslation } from 'react-i18next';
+
 
 import {
   BENLAI_CLAIM_HEADERS,
@@ -10,6 +12,7 @@ import {
 } from '../constants/benlaiClaims';
 
 import LocalIcon from '@/components/LocalIcon';
+import { SectionHeading } from '@/components/SectionHeading';
 import { Gateway, CORSConfig, RouterConfig as RouterConfigType, Tenant } from '@/types/gateway';
 
 interface RouterConfigProps {
@@ -298,15 +301,17 @@ export function RouterConfig({
             title={router.prefix || `Router ${index + 1}`}
             subtitle={router.server}
             classNames={{
-              base: 'border border-divider shadow-sm',
+              base: 'rounded-2xl border border-black/[0.05] shadow-none bg-white dark:bg-zinc-900',
             }}
             startContent={
-              <LocalIcon icon="lucide:route"
-                className="text-default-500"
-              />
+              <span className="w-8 h-8 rounded-lg bg-lavender-soft text-lavender-ink flex items-center justify-center shrink-0">
+                <Route className="w-4 h-4" />
+              </span>
             }
           >
             <div className="flex flex-col gap-4 pb-2">
+              <div className="rounded-2xl border border-black/[0.05] bg-white dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                <SectionHeading icon={<Route className="w-4 h-4" />} tone="lavender" title={t('gateway.routing_config', '路由配置')} />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
                   size="sm"
@@ -358,10 +363,15 @@ export function RouterConfig({
                   placeholder={t('gateway.sse_prefix_placeholder')}
                 />
               </div>
+              </div>
 
               {/* CORS配置部分 */}
-              <div className="bg-[#f7f7f9] dark:bg-zinc-800/60 p-4 rounded-2xl border border-black/[0.05]">
-                <div className="flex items-center gap-2 mb-4">
+              <div className="bg-[#f7f7f9] dark:bg-zinc-800/60 p-4 rounded-2xl border border-black/[0.05] flex flex-col gap-3">
+                <SectionHeading
+                  icon={<Globe className="w-4 h-4" />}
+                  tone="lime"
+                  title={t('gateway.enable_cors', '启用跨域 (CORS)')}
+                  actions={
                   <Switch
                     size="sm"
                     isSelected={Boolean(router.cors)}
@@ -389,15 +399,19 @@ export function RouterConfig({
                       }
                     }}
                   />
-                  <span className="text-sm font-medium">{t('gateway.enable_cors')}</span>
-                </div>
+                  }
+                />
 
                 {router.cors && renderCorsConfig(router, index)}
               </div>
 
               {/* 认证开关部分 */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
+              <div className="bg-[#f7f7f9] dark:bg-zinc-800/60 p-4 rounded-2xl border border-black/[0.05] flex flex-col gap-3">
+                <SectionHeading
+                  icon={<ShieldCheck className="w-4 h-4" />}
+                  tone="peach"
+                  title={t('gateway.enable_auth', '启用认证')}
+                  actions={
                   <Switch
                     size="sm"
                     isSelected={Boolean(router.auth)}
@@ -420,11 +434,11 @@ export function RouterConfig({
                       }
                     }}
                   />
-                  <span className="text-sm font-medium">{t('gateway.enable_auth')}</span>
-                </div>
+                  }
+                />
 
                 {router.auth && (
-                  <div className="pl-6 flex flex-col gap-3">
+                  <div className="pl-2 flex flex-col gap-3">
                     <Select
                       size="sm"
                       variant="bordered"

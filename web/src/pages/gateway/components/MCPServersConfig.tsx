@@ -25,7 +25,9 @@ import {
   Radio,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Terminal,
+  Wrench,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ import {
   stripBenlaiClaimHeaders,
 } from '../constants/benlaiClaims';
 
+import { SectionHeading } from '@/components/SectionHeading';
 import { probeMCPServer } from '@/services/api';
 import type { Gateway, MCPServerConfig, ProxyConfig, ToolOverrideConfig } from '@/types/gateway';
 import type { MCPServerProbeResult, Tool } from '@/types/mcp';
@@ -747,7 +750,8 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
               {isExpanded && (
                 <CardBody className="p-4 flex flex-col gap-5">
                   {/* 1. 基本信息与使用说明 */}
-                  <div className="flex flex-col gap-3">
+                  <div className="rounded-2xl border border-black/[0.05] bg-white dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                    <SectionHeading icon={<Terminal className="w-4 h-4" />} tone="lavender" title={t('gateway.basic_info', '基础信息')} />
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
                       <Input
                         size="sm"
@@ -895,13 +899,86 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                     )}
                   </div>
 
-                  {/* 2. 连接与上游代理 */}
+                  {/* 2. 公共变量 (Config) */}
                   <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
-                    <div className="text-sm font-semibold text-foreground">
-                      {isStdio
+                    <SectionHeading
+                      icon={<SlidersHorizontal className="w-4 h-4" />}
+                      tone="lime"
+                      title={t('gateway.server_config_vars', '公共配置变量 (Config)')}
+                      hint={t('gateway.mcp_config_vars_hint', '在 URL / Headers / Env 中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}')}
+                      actions={
+                      <Button
+                        size="sm"
+                        variant="flat"
+                        radius="full"
+                        className="h-8 px-3 bg-white dark:bg-zinc-800 border border-black/[0.06] text-default-700 dark:text-zinc-200"
+                        startContent={<Plus className="w-3.5 h-3.5" />}
+                        onPress={() =>
+                          addKeyValueEntry(index, 'config', ['baseUrl', 'apiKey', 'region'], 'key')
+                        }
+                      >
+                        {t('gateway.add_config_var', '添加变量')}
+                      </Button>
+                      }
+                    />
+
+                    {Object.entries(server.config || {}).map(([cfgKey, cfgVal], cfgIdx) => (
+                      <div key={cfgIdx} className="flex items-center gap-2">
+                        <Input
+                          size="sm"
+                          variant="flat"
+radius="lg"
+className="flex-1"
+classNames={{
+  inputWrapper: 'bg-lavender-soft/70 border border-lavender/60 shadow-none',
+  input: 'font-mono font-medium text-lavender-ink',
+}}
+                          aria-label={t('gateway.config_key_placeholder', '变量键名')}
+                          placeholder={t('gateway.config_key_placeholder', '变量键名')}
+                          value={cfgKey}
+                          onValueChange={(val) =>
+                            updateKeyValueMap(index, 'config', cfgIdx, 'key', val)
+                          }
+                        />
+                        <Input
+                          size="sm"
+                          variant="bordered"
+radius="lg"
+className="flex-[2]"
+classNames={{
+  inputWrapper: 'bg-white dark:bg-zinc-800 border-[#8e8e96] shadow-none',
+  input: 'font-mono text-foreground',
+}}
+                          aria-label={t('gateway.config_value_placeholder', '变量值或模板')}
+                          placeholder={t('gateway.config_value_placeholder', '变量值或模板')}
+                          value={String(cfgVal)}
+                          onValueChange={(val) =>
+                            updateKeyValueMap(index, 'config', cfgIdx, 'value', val)
+                          }
+                        />
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="light"
+                          className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+                          aria-label={t('common.delete')}
+                          onPress={() => removeKeyValueEntry(index, 'config', cfgIdx)}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 3. 连接与上游代理 */}
+                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
+                    <SectionHeading
+                      icon={<Terminal className="w-4 h-4" />}
+                      tone="lime"
+                      title={isStdio
                         ? t('gateway.stdio_command_and_env', '启动命令与环境变量')
                         : t('gateway.connection_and_proxy', '连接与上游代理')}
-                    </div>
+                    />
 
                     {isStdio ? (
                       <>
@@ -956,8 +1033,13 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                             <div key={envIdx} className="flex items-center gap-2">
                               <Input
                                 size="sm"
-                                variant="bordered"
-                                className="flex-1"
+                                variant="flat"
+radius="lg"
+className="flex-1"
+classNames={{
+  inputWrapper: 'bg-lavender-soft/70 border border-lavender/60 shadow-none',
+  input: 'font-mono font-medium text-lavender-ink',
+}}
                                 aria-label={t('gateway.env_key')}
                                 placeholder={t('gateway.env_key')}
                                 value={envKey}
@@ -968,7 +1050,12 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                               <Input
                                 size="sm"
                                 variant="bordered"
-                                className="flex-[2]"
+radius="lg"
+className="flex-[2]"
+classNames={{
+  inputWrapper: 'bg-white dark:bg-zinc-800 border-[#8e8e96] shadow-none',
+  input: 'font-mono text-foreground',
+}}
                                 aria-label={t('gateway.env_value')}
                                 placeholder={t('gateway.env_value')}
                                 value={String(envVal)}
@@ -1038,8 +1125,13 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                             <div key={hdrIdx} className="flex items-center gap-2">
                               <Input
                                 size="sm"
-                                variant="bordered"
-                                className="flex-1"
+                                variant="flat"
+radius="lg"
+className="flex-1"
+classNames={{
+  inputWrapper: 'bg-lavender-soft/70 border border-lavender/60 shadow-none',
+  input: 'font-mono font-medium text-lavender-ink',
+}}
                                 aria-label={t('gateway.header_name_placeholder')}
                                 placeholder={t('gateway.header_name_placeholder')}
                                 value={hdrKey}
@@ -1050,7 +1142,12 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                               <Input
                                 size="sm"
                                 variant="bordered"
-                                className="flex-[2]"
+radius="lg"
+className="flex-[2]"
+classNames={{
+  inputWrapper: 'bg-white dark:bg-zinc-800 border-[#8e8e96] shadow-none',
+  input: 'font-mono text-foreground',
+}}
                                 aria-label={t('gateway.header_value_placeholder')}
                                 placeholder={t('gateway.header_value_placeholder')}
                                 value={String(hdrVal)}
@@ -1135,95 +1232,20 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                     )}
                   </div>
 
-                  {/* 3. 公共变量 (Config) */}
-                  <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-sm font-semibold text-foreground">
-                          {t('gateway.server_config_vars', '公共配置变量 (Config)')}
-                        </div>
-                        <div className="text-xs text-default-500">
-                          {t(
-                            'gateway.mcp_config_vars_hint',
-                            '在 URL / Headers / Env 中通过 {{ .Config.key }} 引用，支持 {{ env "VAR" }}',
-                          )}
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="bordered"
-                        className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
-                        startContent={<Plus className="w-3.5 h-3.5" />}
-                        onPress={() =>
-                          addKeyValueEntry(index, 'config', ['baseUrl', 'apiKey', 'region'], 'key')
-                        }
-                      >
-                        {t('gateway.add_config_var', '添加变量')}
-                      </Button>
-                    </div>
-
-                    {Object.entries(server.config || {}).map(([cfgKey, cfgVal], cfgIdx) => (
-                      <div key={cfgIdx} className="flex items-center gap-2">
-                        <Input
-                          size="sm"
-                          variant="bordered"
-                          className="flex-1"
-                          aria-label={t('gateway.config_key_placeholder', '变量键名')}
-                          placeholder={t('gateway.config_key_placeholder', '变量键名')}
-                          value={cfgKey}
-                          onValueChange={(val) =>
-                            updateKeyValueMap(index, 'config', cfgIdx, 'key', val)
-                          }
-                        />
-                        <Input
-                          size="sm"
-                          variant="bordered"
-                          className="flex-[2]"
-                          aria-label={t('gateway.config_value_placeholder', '变量值或模板')}
-                          placeholder={t('gateway.config_value_placeholder', '变量值或模板')}
-                          value={String(cfgVal)}
-                          onValueChange={(val) =>
-                            updateKeyValueMap(index, 'config', cfgIdx, 'value', val)
-                          }
-                        />
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="light"
-                          className="text-default-400 hover:text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
-                          aria-label={t('common.delete')}
-                          onPress={() => removeKeyValueEntry(index, 'config', cfgIdx)}
-                        >
-                          <X className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-
                   {/* 4. 工具治理 (Allowed Tools & Tool Overrides) */}
                   <div className="rounded-2xl border border-black/[0.05] bg-[#f7f7f9] dark:bg-zinc-900 p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-sm font-semibold text-foreground">
-                          {t(
-                            'gateway.mcp_tool_governance',
-                            '工具治理 (Allowed Tools & Tool Overrides)',
-                          )}
-                        </div>
-                        <div className="text-xs text-default-500">
-                          {isWhitelist
-                            ? t('gateway.whitelist_summary', {
-                                count: server.allowedTools?.length || 0,
-                                defaultValue: `当前为白名单模式：仅暴露已勾选的 ${server.allowedTools?.length || 0} 个工具`,
-                              })
-                            : t(
-                                'gateway.all_tools_summary',
-                                '当前暴露上游全部工具（仍可为指定工具配置描述/Schema/Annotations/Meta 覆盖）',
-                              )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-wrap">
+                    <SectionHeading
+                      icon={<Wrench className="w-4 h-4" />}
+                      tone="peach"
+                      title={t('gateway.mcp_tool_governance', '工具治理 (Allowed Tools & Tool Overrides)')}
+                      hint={isWhitelist
+                        ? t('gateway.whitelist_summary', {
+                            count: server.allowedTools?.length || 0,
+                            defaultValue: `当前为白名单模式：仅暴露已勾选的 ${server.allowedTools?.length || 0} 个工具`,
+                          })
+                        : t('gateway.all_tools_summary', '当前暴露上游全部工具（仍可为指定工具配置描述/Schema/Annotations/Meta 覆盖）')}
+                      actions={
+                        <>
                         <Tabs
                           size="sm"
                           radius="full"
@@ -1231,7 +1253,7 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                           aria-label={t('gateway.tool_exposure_mode', '工具暴露模式')}
                           selectedKey={isWhitelist ? 'whitelist' : 'all'}
                           classNames={{
-                            tabList: 'bg-default-200/70 dark:bg-zinc-800 p-1',
+                            tabList: 'bg-[#ebebf0] dark:bg-zinc-800 p-1 border-0',
                             cursor: 'bg-content1 dark:bg-zinc-700 shadow-sm',
                             tabContent:
                               'group-data-[selected=true]:text-foreground group-data-[selected=true]:font-semibold text-default-500',
@@ -1254,7 +1276,8 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
 
                         <Button
                           size="sm"
-                          color="primary"
+                          radius="full"
+                          className="h-8 px-3.5 bg-[#18181b] text-white font-medium"
                           isLoading={Boolean(probe?.loading)}
                           startContent={
                             !probe?.loading ? <RefreshCw className="w-3.5 h-3.5" /> : undefined
@@ -1265,8 +1288,9 @@ export function MCPServersConfig({ parsedConfig, updateConfig }: MCPServersConfi
                             ? t('gateway.probing_upstream', '探测中...')
                             : t('gateway.probe_upstream_tools', '探测上游工具')}
                         </Button>
-                      </div>
-                    </div>
+                        </>
+                      }
+                    />
 
                     {probe?.error && (
                       <div className="flex items-start gap-2 rounded-medium border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">

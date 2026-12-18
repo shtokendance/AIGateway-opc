@@ -1,8 +1,11 @@
 import { Accordion, AccordionItem, Button, Checkbox, Input, Textarea } from '@heroui/react';
-import { MessageSquare, Plus, Trash2 } from 'lucide-react';
+import { MessageSquare, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Gateway } from '../../../types/gateway';
+
+import { SectionHeading } from '@/components/SectionHeading';
+
 
 interface PromptArgument {
   name: string;
@@ -86,9 +89,15 @@ export function PromptsConfig({ parsedConfig, updateConfig }: PromptsConfigProps
             title={prompt.name || t('gateway.prompt') || 'Prompt'}
             subtitle={prompt.description}
             classNames={{ base: 'rounded-2xl border border-black/[0.05] shadow-none bg-white dark:bg-zinc-900' }}
-            startContent={<MessageSquare className="w-4 h-4 text-default-500" />}
+            startContent={
+              <span className="w-8 h-8 rounded-lg bg-lavender-soft text-lavender-ink flex items-center justify-center shrink-0">
+                <MessageSquare className="w-4 h-4" />
+              </span>
+            }
           >
             <div className="p-1 flex flex-col gap-4">
+              <div className="rounded-2xl border border-black/[0.05] bg-white dark:bg-zinc-900/60 p-4 flex flex-col gap-3">
+                <SectionHeading icon={<MessageSquare className="w-4 h-4" />} tone="lavender" title={t('gateway.basic_info', '基础信息')} />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
                   size="sm"
@@ -109,20 +118,26 @@ export function PromptsConfig({ parsedConfig, updateConfig }: PromptsConfigProps
                   onValueChange={(val) => updatePrompt(promptIdx, 'description', val)}
                 />
               </div>
+              </div>
 
-              <div className="bg-default-50 dark:bg-zinc-900/60 p-4 rounded-xl border border-divider flex flex-col gap-3">
-                <div className="flex justify-between items-center gap-2">
-                  <h4 className="text-sm font-semibold">{t('gateway.arguments') || 'Arguments'}</h4>
-                  <Button
-                    size="sm"
-                    variant="bordered"
-                    className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
-                    startContent={<Plus className="w-3.5 h-3.5" />}
-                    onPress={() => addArgument(promptIdx)}
-                  >
-                    {t('gateway.add_argument') || 'Add Argument'}
-                  </Button>
-                </div>
+              <div className="bg-[#f7f7f9] dark:bg-zinc-900/60 p-4 rounded-2xl border border-black/[0.05] flex flex-col gap-3">
+                <SectionHeading
+                  icon={<SlidersHorizontal className="w-4 h-4" />}
+                  tone="lime"
+                  title={t('gateway.arguments') || 'Arguments'}
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      radius="full"
+                      className="h-8 px-3 bg-white dark:bg-zinc-800 border border-black/[0.06] text-default-700 dark:text-zinc-200"
+                      startContent={<Plus className="w-3.5 h-3.5" />}
+                      onPress={() => addArgument(promptIdx)}
+                    >
+                      {t('gateway.add_argument') || 'Add Argument'}
+                    </Button>
+                  }
+                />
 
                 {prompt.arguments &&
                   prompt.arguments.map((arg, argIdx) => (
@@ -174,30 +189,33 @@ export function PromptsConfig({ parsedConfig, updateConfig }: PromptsConfigProps
                   ))}
               </div>
 
-              <div className="bg-default-50 dark:bg-zinc-900/60 p-4 rounded-xl border border-divider flex flex-col gap-3">
-                <div className="flex justify-between items-center gap-2">
-                  <h4 className="text-sm font-semibold">
-                    {t('gateway.prompt_response') || 'Prompt Response'}
-                  </h4>
-                  <Button
-                    size="sm"
-                    variant="bordered"
-                    className="bg-content1 dark:bg-content2 border-divider text-default-700 dark:text-zinc-200"
-                    startContent={<Plus className="w-3.5 h-3.5" />}
-                    onPress={() => {
-                      const updatedPrompts = [...prompts];
-                      const promptResponse = updatedPrompts[promptIdx].promptResponse || [];
-                      promptResponse.push({ role: '', content: { type: 'text', text: '' } });
-                      updatedPrompts[promptIdx] = {
-                        ...updatedPrompts[promptIdx],
-                        promptResponse,
-                      };
-                      updateConfig({ prompts: updatedPrompts });
-                    }}
-                  >
-                    {t('gateway.add_prompt_response') || 'Add Response'}
-                  </Button>
-                </div>
+              <div className="bg-[#f7f7f9] dark:bg-zinc-900/60 p-4 rounded-2xl border border-black/[0.05] flex flex-col gap-3">
+                <SectionHeading
+                  icon={<MessageSquare className="w-4 h-4" />}
+                  tone="peach"
+                  title={t('gateway.prompt_response') || 'Prompt Response'}
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      radius="full"
+                      className="h-8 px-3 bg-white dark:bg-zinc-800 border border-black/[0.06] text-default-700 dark:text-zinc-200"
+                      startContent={<Plus className="w-3.5 h-3.5" />}
+                      onPress={() => {
+                        const updatedPrompts = [...prompts];
+                        const promptResponse = updatedPrompts[promptIdx].promptResponse || [];
+                        promptResponse.push({ role: '', content: { type: 'text', text: '' } });
+                        updatedPrompts[promptIdx] = {
+                          ...updatedPrompts[promptIdx],
+                          promptResponse,
+                        };
+                        updateConfig({ prompts: updatedPrompts });
+                      }}
+                    >
+                      {t('gateway.add_prompt_response') || 'Add Response'}
+                    </Button>
+                  }
+                />
 
                 {prompt.promptResponse &&
                   prompt.promptResponse.map((ret, retIdx) => (

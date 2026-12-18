@@ -97,7 +97,7 @@ impl StdioPool {
                     if self.procs.read().await.contains_key(&key) {
                         continue;
                     }
-                    match spawn_and_init_stdio(ms, None).await {
+                    match spawn_and_init_stdio(ms, None, true).await {
                         Ok(proc) => {
                             self.procs
                                 .write()
@@ -110,7 +110,7 @@ impl StdioPool {
                         }
                     }
                 } else if ms.preinstalled {
-                    match spawn_and_init_stdio(ms, None).await {
+                    match spawn_and_init_stdio(ms, None, true).await {
                         Ok(mut proc) => {
                             let _ = proc.child.kill().await;
                         }
@@ -146,7 +146,7 @@ impl StdioPool {
         incoming_req: Option<&RequestWrapper>,
     ) -> Result<JsonRpcResponse, CoreError> {
         if Self::is_ephemeral(cfg) {
-            let mut proc = spawn_and_init_stdio(cfg, incoming_req).await?;
+            let mut proc = spawn_and_init_stdio(cfg, incoming_req, true).await?;
             let res = if rpc.method == "initialize" {
                 if let Some(cached) = proc.init_result.clone() {
                     Ok(JsonRpcResponse::ok(rpc.id.clone(), cached))
@@ -169,7 +169,7 @@ impl StdioPool {
         let proc_lock = match proc_lock {
             Some(p) => p,
             None => {
-                let spawned = Arc::new(Mutex::new(spawn_and_init_stdio(cfg, incoming_req).await?));
+                let spawned = Arc::new(Mutex::new(spawn_and_init_stdio(cfg, incoming_req, true).await?));
                 let mut guard = self.procs.write().await;
                 guard.entry(key.clone()).or_insert(spawned).clone()
             }
@@ -199,7 +199,7 @@ impl StdioPool {
         incoming_req: Option<&RequestWrapper>,
     ) -> Result<Option<String>, CoreError> {
         if Self::is_ephemeral(cfg) {
-            let mut proc = spawn_and_init_stdio(cfg, incoming_req).await?;
+            let mut proc = spawn_and_init_stdio(cfg, incoming_req, true).await?;
             let inst = extract_init_instructions(proc.init_result.as_ref());
             let _ = proc.child.kill().await;
             return Ok(inst);
@@ -213,7 +213,7 @@ impl StdioPool {
         let proc_lock = match proc_lock {
             Some(p) => p,
             None => {
-                let spawned = Arc::new(Mutex::new(spawn_and_init_stdio(cfg, incoming_req).await?));
+                let spawned = Arc::new(Mutex::new(spawn_and_init_stdio(cfg, incoming_req, true).await?));
                 let mut guard = self.procs.write().await;
                 guard.entry(key.clone()).or_insert(spawned).clone()
             }
@@ -225,7 +225,7 @@ impl StdioPool {
     /// Spawns a fresh isolated STDIO process, executes `initialize` + `tools/list`,
     /// terminates the child process immediately, and returns raw upstream metadata/tools.
     pub async fn probe_once(&self, cfg: &MCPServerConfig) -> Result<UpstreamProbeData, CoreError> {
-        let mut proc = spawn_and_init_stdio(cfg, None).await?;
+        let mut proc = spawn_and_init_stdio(cfg, None, false).await?;
         let upstream_instructions = extract_init_instructions(proc.init_result.as_ref());
         let server_info = proc
             .init_result
@@ -325,8 +325,9 @@ async fn send_and_read(proc: &mut StdioProcess, rpc: &JsonRpcRequest) -> Result<
 async fn spawn_and_init_stdio(
     cfg: &MCPServerConfig,
     incoming_req: Option<&RequestWrapper>,
+    resolve_templates: bool,
 ) -> Result<StdioProcess, CoreError> {
-    let mut proc = spawn_stdio(cfg, incoming_req)?;
+    let mut proc = spawn_stdio(cfg, incoming_req, resolve_templates)?;
     let init_req = JsonRpcRequest {
         jsonrpc: "2.0".into(),
         id: Some(json!("__gateway_init__")),
@@ -369,6 +370,7 @@ async fn spawn_and_init_stdio(
 fn spawn_stdio(
     cfg: &MCPServerConfig,
     incoming_req: Option<&RequestWrapper>,
+    resolve_templates: bool,
 ) -> Result<StdioProcess, CoreError> {
     let cmd_name = cfg
         .command
@@ -380,7 +382,7 @@ fn spawn_stdio(
     if let Some(req) = incoming_req {
         ctx.request = req.clone();
     }
-    if !cfg.config.is_empty() {
+    if resolve_templates && !cfg.config.is_empty() {
         let mut rendered_cfg = std::collections::BTreeMap::new();
         for (k, v) in &cfg.config {
             rendered_cfg.insert(k.clone(), render_template(v, &ctx)?);
@@ -390,7 +392,7 @@ fn spawn_stdio(
 
     let mut rendered_args = Vec::with_capacity(cfg.args.len());
     for arg in &cfg.args {
-        rendered_args.push(render_template(arg, &ctx)?);
+        rendered_args.push(if resolve_templates { render_template(arg, &ctx)? } else { arg.clone() });
     }
 
     let mut cmd = Command::new(cmd_name);
@@ -401,7 +403,7 @@ fn spawn_stdio(
         .stderr(Stdio::inherit());
 
     for (k, v) in &cfg.env {
-        let rendered = render_template(v, &ctx)?;
+        let rendered = if resolve_templates { render_template(v, &ctx)? } else { v.clone() };
         cmd.env(k, rendered);
     }
 

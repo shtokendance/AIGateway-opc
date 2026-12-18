@@ -27,6 +27,7 @@ pub struct MCPConfig {
     #[serde(default)]
     pub prompts: Vec<PromptConfig>,
     #[serde(default)]
+    #[serde(alias = "mcp_servers")]
     pub mcp_servers: Vec<MCPServerConfig>,
 }
 
@@ -235,6 +236,7 @@ pub struct RouterConfig {
     pub server: String,
     pub prefix: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "sse_prefix")]
     pub sse_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cors: Option<CORSConfig>,
@@ -246,14 +248,19 @@ pub struct RouterConfig {
 #[serde(rename_all = "camelCase")]
 pub struct CORSConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "allow_origins")]
     pub allow_origins: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "allow_methods")]
     pub allow_methods: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "allow_headers")]
     pub allow_headers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "expose_headers")]
     pub expose_headers: Vec<String>,
     #[serde(default)]
+    #[serde(alias = "allow_credentials")]
     pub allow_credentials: bool,
 }
 
@@ -266,6 +273,7 @@ fn is_false(b: &bool) -> bool {
 pub struct AuthConfig {
     pub mode: String,
     #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(alias = "benlai_claims")]
     pub benlai_claims: bool,
 }
 
@@ -289,6 +297,7 @@ pub struct ServerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "allowed_tools")]
     pub allowed_tools: Vec<String>,
     #[serde(
         default,
@@ -317,10 +326,13 @@ pub struct ToolConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<ArgConfig>,
     #[serde(default)]
+    #[serde(alias = "request_body")]
     pub request_body: String,
     #[serde(default)]
+    #[serde(alias = "response_body")]
     pub response_body: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "input_schema")]
     pub input_schema: Option<BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<BTreeMap<String, Value>>,
@@ -354,6 +366,7 @@ pub struct MCPServerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "instructions_mode")]
     pub instructions_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
@@ -378,8 +391,10 @@ pub struct MCPServerConfig {
     #[serde(default)]
     pub preinstalled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "allowed_tools")]
     pub allowed_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(alias = "tool_overrides")]
     pub tool_overrides: BTreeMap<String, ToolOverrideConfig>,
     #[serde(
         default,
@@ -637,6 +652,7 @@ pub struct PromptConfig {
     #[serde(default)]
     pub arguments: Vec<PromptArgument>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(alias = "prompt_response")]
     pub prompt_response: Vec<PromptResponse>,
 }
 
