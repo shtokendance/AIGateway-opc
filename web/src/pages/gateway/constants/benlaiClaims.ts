@@ -23,14 +23,19 @@ export function benlaiClaimArg(key: string): string {
 export function isBenlaiClaimArgForKey(arg: string, key: string): boolean {
   const prefix = `--${key}=`;
   if (!arg.startsWith(prefix)) return false;
-  const compactRhs = arg.slice(prefix.length).replace(/\s+/g, '');
-  return compactRhs === `{{.Request.Claims.${key}}}`;
+  return isBenlaiClaimTemplateValue(key, arg.slice(prefix.length));
 }
 
 function isBenlaiClaimTemplateValue(key: string, value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const compact = value.replace(/\s+/g, '');
-  return compact === `{{.Request.Claims.${key}}}`;
+  if (compact === `{{.Request.Claims.${key}}}`) return true;
+  // Recognize any Go template expression / function pipeline referencing this claim key,
+  // e.g. {{urlquery .Request.Claims.user_name}}, {{b64enc .Request.Claims.user_name}},
+  // {{upper (.Request.Claims.user_name)}}, {{default "x" .Request.Claims.user_name}}, etc.
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^\\{\\{[^{}]*\\.Request\\.Claims\\.${escapedKey}(?![A-Za-z0-9_])[^{}]*\\}\\}$`);
+  return pattern.test(compact);
 }
 
 function hasAllHeaders(headers?: Record<string, string>): boolean {
@@ -49,10 +54,10 @@ export function injectBenlaiClaimArgs(args?: string[]): string[] {
     const prefix = `--${key}=`;
     const value = benlaiClaimArg(key);
     const idx = next.findIndex((a) => a.startsWith(prefix));
-    if (idx >= 0) {
-      next[idx] = value;
-    } else {
+    if (idx < 0) {
       next.push(value);
+    } else if (!next[idx].slice(prefix.length).trim()) {
+      next[idx] = value;
     }
   }
   return next;
@@ -70,7 +75,10 @@ export function injectBenlaiClaimHeaders(
   const nextHeaders: Record<string, string> = { ...(headers || {}) };
   const nextOrder = Array.isArray(headersOrder) ? [...headersOrder] : undefined;
   for (const [key, template] of BENLAI_CLAIM_HEADERS) {
-    nextHeaders[key] = template;
+    // Preserve existing non-empty custom templates (e.g. {{urlquery .Request.Claims.user_name}}).
+    if (!nextHeaders[key]?.trim()) {
+      nextHeaders[key] = template;
+    }
     if (nextOrder && !nextOrder.includes(key)) {
       nextOrder.push(key);
     }

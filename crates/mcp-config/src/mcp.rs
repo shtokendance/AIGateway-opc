@@ -78,7 +78,9 @@ impl MCPConfig {
         for tool in &mut self.tools {
             if enabled_tools.contains(&tool.name) {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
-                    tool.headers.insert((*k).to_string(), (*v).to_string());
+                    if tool.headers.get(*k).is_none_or(|s| s.trim().is_empty()) {
+                        tool.headers.insert((*k).to_string(), (*v).to_string());
+                    }
                 }
             }
         }
@@ -88,15 +90,17 @@ impl MCPConfig {
             }
             if matches!(ms.server_type.as_str(), "sse" | "streamable-http") {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
-                    ms.headers.insert((*k).to_string(), (*v).to_string());
+                    if ms.headers.get(*k).is_none_or(|s| s.trim().is_empty()) {
+                        ms.headers.insert((*k).to_string(), (*v).to_string());
+                    }
                 }
             } else if ms.server_type == "stdio" {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
                     let prefix = format!("--{k}=");
                     let arg_val = format!("--{k}={v}");
-                    if let Some(existing) = ms.args.iter_mut().find(|a| a.starts_with(&prefix)) {
-                        *existing = arg_val;
-                    } else {
+                    let existing = ms.args.iter().find(|a| a.starts_with(&prefix));
+                    if existing.is_none_or(|a| a[prefix.len()..].trim().is_empty()) {
+                        ms.args.retain(|a| !a.starts_with(&prefix));
                         ms.args.push(arg_val);
                     }
                 }
