@@ -10,21 +10,10 @@ export const BENLAI_CLAIM_HEADERS: ReadonlyArray<readonly [string, string]> = [
   ['user_mobile', '{{.Request.Claims.user_mobile}}'],
   ['user_sysno', '{{.Request.Claims.user_sysno}}'],
   ['user_name', '{{.Request.Claims.user_name}}'],
-  ['user_name_urlencoded', '{{urlquery .Request.Claims.user_name}}'],
   ['employee_id', '{{.Request.Claims.employee_id}}'],
   ['user_email', '{{.Request.Claims.user_email}}'],
   ['dept_code', '{{.Request.Claims.dept_code}}'],
   ['wecom_id', '{{.Request.Claims.wecom_id}}'],
-] as const;
-
-const BENLAI_CLAIM_ARG_KEYS = [
-  'user_mobile',
-  'user_sysno',
-  'user_name',
-  'employee_id',
-  'user_email',
-  'dept_code',
-  'wecom_id',
 ] as const;
 
 export function benlaiClaimArg(key: string): string {
@@ -40,9 +29,8 @@ export function isBenlaiClaimArgForKey(arg: string, key: string): boolean {
 
 function isBenlaiClaimTemplateValue(key: string, value: unknown): boolean {
   if (typeof value !== 'string') return false;
-  const entry = BENLAI_CLAIM_HEADERS.find(([k]) => k === key);
-  if (!entry) return false;
-  return value.replace(/\s+/g, '') === entry[1].replace(/\s+/g, '');
+  const compact = value.replace(/\s+/g, '');
+  return compact === `{{.Request.Claims.${key}}}`;
 }
 
 function hasAllHeaders(headers?: Record<string, string>): boolean {
@@ -52,12 +40,12 @@ function hasAllHeaders(headers?: Record<string, string>): boolean {
 
 export function hasAllBenlaiClaimArgs(args?: string[]): boolean {
   if (!Array.isArray(args)) return false;
-  return BENLAI_CLAIM_ARG_KEYS.every((key) => args.some((a) => isBenlaiClaimArgForKey(a, key)));
+  return BENLAI_CLAIM_HEADERS.every(([key]) => args.some((a) => isBenlaiClaimArgForKey(a, key)));
 }
 
 export function injectBenlaiClaimArgs(args?: string[]): string[] {
   const next = Array.isArray(args) ? [...args] : [];
-  for (const key of BENLAI_CLAIM_ARG_KEYS) {
+  for (const [key] of BENLAI_CLAIM_HEADERS) {
     const prefix = `--${key}=`;
     const value = benlaiClaimArg(key);
     const idx = next.findIndex((a) => a.startsWith(prefix));
@@ -72,7 +60,7 @@ export function injectBenlaiClaimArgs(args?: string[]): string[] {
 
 export function stripBenlaiClaimArgs(args?: string[]): string[] {
   if (!Array.isArray(args)) return [];
-  return args.filter((a) => !BENLAI_CLAIM_ARG_KEYS.some((key) => isBenlaiClaimArgForKey(a, key)));
+  return args.filter((a) => !BENLAI_CLAIM_HEADERS.some(([key]) => isBenlaiClaimArgForKey(a, key)));
 }
 
 export function injectBenlaiClaimHeaders(

@@ -35,7 +35,6 @@ pub const BENLAI_CLAIM_HEADERS: &[(&str, &str)] = &[
     ("user_mobile", "{{.Request.Claims.user_mobile}}"),
     ("user_sysno", "{{.Request.Claims.user_sysno}}"),
     ("user_name", "{{.Request.Claims.user_name}}"),
-    ("user_name_urlencoded", "{{urlquery .Request.Claims.user_name}}"),
     ("employee_id", "{{.Request.Claims.employee_id}}"),
     ("user_email", "{{.Request.Claims.user_email}}"),
     ("dept_code", "{{.Request.Claims.dept_code}}"),
@@ -93,9 +92,6 @@ impl MCPConfig {
                 }
             } else if ms.server_type == "stdio" {
                 for (k, v) in BENLAI_CLAIM_HEADERS {
-                    if *k == "user_name_urlencoded" {
-                        continue;
-                    }
                     let prefix = format!("--{k}=");
                     let arg_val = format!("--{k}={v}");
                     if let Some(existing) = ms.args.iter_mut().find(|a| a.starts_with(&prefix)) {
